@@ -60,12 +60,13 @@ const url = require('url').pathToFileURL(
       [34],
       [97],
       [47],
-      [31, 52],
+      [32, 29, 52],
+      [5, 6, 7, 98, 99],
     ];
     let baseline = [];
     for (const hz of [30, 60, 120]) {
       const result = [];
-      for (let n = 1; n <= 8; n++) {
+      for (let n = 1; n <= 9; n++) {
         await key(String(n));
         await run(hz * 4, hz);
         const s = await status();
@@ -116,8 +117,8 @@ const url = require('url').pathToFileURL(
     await key('r');
     await key('h');
     await page.keyboard.down('k');
-    for (let i = 0; i < 100 && (await status()).a !== 31; i++) await run();
-    assert.equal((await status()).a, 31);
+    for (let i = 0; i < 100 && (await status()).a !== 29; i++) await run();
+    assert.equal((await status()).a, 29);
     await key('j');
     await page.keyboard.up('k');
     await run(29);

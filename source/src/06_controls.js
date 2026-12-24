@@ -1,6 +1,10 @@
 const K = {},
   buf = {};
 const MAP = {
+  Minus: 'zoomOut',
+  Equal: 'zoomIn',
+  NumpadSubtract: 'zoomOut',
+  NumpadAdd: 'zoomIn',
   KeyQ: 'weapon',
   KeyM: 'mute',
   KeyV: 'solo',
@@ -35,6 +39,8 @@ const MAP = {
   Digit6: '6',
   Digit7: '7',
   Digit8: '8',
+  Digit9: '9',
+  Numpad9: '9',
   KeyG: 'pair',
   KeyH: 'spar',
   Numpad1: '1',
@@ -62,7 +68,8 @@ function clearButtons() {
 function press(k) {
   if (!k) return;
   buf[k] = true;
-  if (k === 'a' && dbS) dbS.intent = { down: K.g, up: K.u, dir: direction(), guard: K.h };
+  if (k === 'a' && dbS)
+    dbS.intent = { down: K.g, up: K.u, dir: direction(), guard: K.h, counter: dbS.pl.reply > 0 };
 }
 function inp(k) {
   let b = buf[k];
@@ -79,7 +86,7 @@ function refresh(k) {
 }
 addEventListener('keydown', (e) => {
   const k = MAP[e.code];
-  if (!k) return;
+  if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
   if (e.repeat) return;
   audioInit();
@@ -113,6 +120,11 @@ cv.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') S.mobile = true;
   if (S.sub !== 'play') {
     if (S.sub === 'pause') {
+      const z = zoomButtons.find(([left]) => x >= left && x <= left + 48 && y >= 122 && y <= 167);
+      if (z) {
+        setZoom(z[1]);
+        return;
+      }
       if (audioClick(x, y, e.pointerId)) return;
       const j = menuButtons().find(([k, a, w]) => x >= a && x <= a + w && y >= 524 && y <= 588);
       if (j) press(j[0]);
@@ -159,6 +171,8 @@ let savedGame = null,
   weapon = 15;
 function dbHandle() {
   const S = dbS;
+  if (inp('zoomOut')) setZoom(-1);
+  if (inp('zoomIn')) setZoom(1);
   if (inp('mute')) {
     volume.off = !volume.off;
     mix();
@@ -177,7 +191,7 @@ function dbHandle() {
       dbS = savedGame;
       dbS.pl.wp = weapon;
       dbS.mobile = S.mobile;
-      dbS.sub = 'play';
+      if (dbS.sub === 'pause') dbS.sub = 'play';
       savedGame = null;
     } else {
       savedGame = S;
@@ -197,15 +211,23 @@ function dbHandle() {
     dbStart(S.practice);
     return;
   }
-  if (S.sub !== 'play') return;
+  if (S.sub !== 'play') {
+    clearButtons();
+    return;
+  }
   if (S.practice) {
-    if (inp('f')) S.half = !S.half;
-    if (inp('freeze')) S.freeze = !S.freeze;
-    if (inp('step')) {
+    if (inp('b')) {
+      if (S.drill && S.drill.results.length < 5) dbStart(true);
+      else startDefense();
+      return;
+    }
+    if (inp('f') && !S.drill) S.half = !S.half;
+    if (inp('freeze') && !S.drill) S.freeze = !S.freeze;
+    if (inp('step') && !S.drill) {
       S.freeze = true;
       S.steps = 1;
     }
-    if (inp('solo')) S.solo = !S.solo;
+    if (inp('solo') && !S.drill) S.solo = !S.solo;
     if (inp('pair')) {
       dbStart(true, 0, !S.pair);
       return;
@@ -214,27 +236,45 @@ function dbHandle() {
       dbStart(true, 0, false, !S.spar);
       return;
     }
-    for (let n = 1; n <= 8; n++)
+    for (let n = 1; n <= 9; n++)
       if (inp(String(n))) {
         dbSfx('ui');
         dbStart(true, n);
         return;
       }
   }
-  let dash = inp('d');
+  let dash = inp('d'),
+    tapDir = 0;
   for (const k of ['l', 'r'])
     if (inp(k)) {
       if (S.t - S.tap[k] < 0.21) {
         dash = true;
+        tapDir = k === 'l' ? -1 : 1;
         S.tap[k] = -5;
       } else S.tap[k] = S.t;
       S.turn = k === 'l' ? -1 : 1;
       S.started = true;
     }
-  if (dash) S.dash = 0.19;
+  if (dash) {
+    S.dash = 0.22;
+    S.dashDir = direction() || tapDir || S.pl.f;
+  }
+  if (inp('h')) {
+    if (S.pl.rearm <= 0 && S.pl.mode !== 'guard' && !air(S.pl)) {
+      S.pl.guardWindow = 0.125;
+      S.pl.rearm = 0.32;
+    }
+    S.pl.guardTap = 0.135;
+    S.started = true;
+    S.demo = 0;
+    if (S.pl.reply <= 0) {
+      S.press = 0;
+      S.intent = null;
+    }
+  }
   if (inp('u')) S.jump = 0.17;
-  if (inp('a')) S.press = 0.32;
-  if (inp('g')) S.down = 0.14;
+  if (inp('a') && (!K.h || S.pl.reply > 0)) S.press = 0.32;
+  if (inp('g')) S.down = 0.18;
   if (S.press || S.jump || S.down || S.dash || K.h || direction()) {
     S.started = true;
     S.demo = 0;

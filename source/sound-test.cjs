@@ -84,7 +84,7 @@ const url = require('node:url').pathToFileURL(
     await quiet();
     await press('8');
     await run(120);
-    assert((await info()).stats.events['9']);
+    assert((await info()).stats.events['8']);
     await press('t');
     await p.keyboard.down('j');
     await run(3600);

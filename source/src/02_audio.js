@@ -108,7 +108,7 @@ function dbSfx(n, e) {
   }
   const spec = {
     jump: [12, 0.42, 1.24],
-    dash: [11, 0.58, 1.12],
+
     orb: [21, 0.43, 1.13],
     ui: [40, 0.8, 1],
     guard: [9, 0.85, 1],
@@ -124,6 +124,13 @@ function dbSfx(n, e) {
 }
 function soundFrame(e) {
   if (!AC) return;
+  // 地面翻滚仅在首次位移时播放一次，空中闪避独立处理。
+  if (e.a === 13 || e.a === 14) {
+    if (e.a === 13 && e.i === 1) playSample(12, 0.72, 1, e);
+    if (e.a === 14 && e.i === 0) playSample(30, 0.61, 1, e);
+    return;
+  }
+  if (e.a === 32) return;
   for (const token of frame(e).layers) {
     const id = token[0] - 279;
     if (id < 1 || id > 37 || !soundBank[id]) continue;

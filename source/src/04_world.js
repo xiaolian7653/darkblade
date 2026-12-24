@@ -448,13 +448,24 @@ function dbDrawBg() {
     g.quadraticCurveTo(x + 4, y - 1, x, y + 3);
     g.fill();
   }
-  paintLayer(B.graves, -cx * 0.595);
+  // 远景保留月面构图，近景绕地平线缩放，脚下的石砖与战斗坐标同步。
+  const nearLayer = (img, offset, top = 0) => {
+    g.drawImage(
+      img,
+      Math.round(-offset),
+      DGY + (top - DGY) * zoom,
+      img.width * 2 * zoom,
+      img.height * 2 * zoom,
+    );
+  };
+  nearLayer(B.graves, Math.min(cx * 0.595, B.graves.width * 2 * zoom - W));
   flow(B.mist, cx * 0.65 - t * 19, 370);
-  paintLayer(B.rail, -cx * 0.96);
-  for (const [px, y] of B.lamps) {
-    const x = px - cx * 0.96;
+  nearLayer(B.rail, cx * 0.96);
+  for (const [px, py] of B.lamps) {
+    const x = px * zoom - cx * 0.96,
+      y = DGY + (py - DGY) * zoom;
     if (x < -60 || x > 1340) continue;
-    const glow = g.createRadialGradient(x, y, 1, x, y, 49 + 3 * Math.sin(t * 8 + x));
+    const glow = g.createRadialGradient(x, y, 1, x, y, zoom * (49 + 3 * Math.sin(t * 8 + x)));
     glow.addColorStop(0, '#ffed9ea8');
     glow.addColorStop(0.4, '#ff9c4836');
     glow.addColorStop(1, '#ff662200');
@@ -464,8 +475,10 @@ function dbDrawBg() {
   g.globalAlpha = 0.38;
   flow(B.mist, cx * 0.96 + t * 25, 409);
   g.globalAlpha = 1;
-  paintLayer(B.grass, -cx, 453);
-  paintLayer(B.path, -cx, 505);
+  nearLayer(B.grass, cx, 453);
+  g.fillStyle = '#040a17';
+  g.fillRect(0, DGY, W, H - DGY);
+  nearLayer(B.path, cx, DGY);
   if (!S.practice && S.wave) {
     g.fillStyle = S.wave === 2 ? '#b32b573d' : '#553ac826';
     g.fillRect(0, 0, W, 505);

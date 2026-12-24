@@ -1,3 +1,1 @@
-* text=auto eol=lf
-*.png binary
-/index.html linguist-generated=true
+* -text

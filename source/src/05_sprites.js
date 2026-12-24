@@ -82,13 +82,39 @@ function isHit(v) {
   return v[0] === 0 || v[0] === 1 || v[0] === 15;
 }
 
+// 只在相邻帧拥有同一组关节时做姿势插值。打击点、声音标记仍按整帧结算。
+function samplePose(e, f) {
+  if (dbS.freeze || !e.mode || !e.time || e.mode === 'pinned') return f.layers;
+  const clip = db.cha[e.a],
+    next = clip[e.i + 1] || ([0, 1, 28, 120].includes(e.a) ? clip[0] : null);
+  if (!next || (e.mode === 'warn' && e.i === e.windFrames - 1)) return f.layers;
+  const part = (t) => (t[0] >= 51 && t[0] <= 58) || (t[0] >= 2 && t[0] <= 4) || (t[0] >= 6 && t[0] <= 8);
+  const from = f.layers.filter(part),
+    to = next.layers.filter(part);
+  if (from.length !== to.length || !from.length) return f.layers;
+  const links = new Map();
+  for (let j = 0; j < from.length; j++) {
+    const a = from[j],
+      b = to[j],
+      twist = ((b[8] - a[8] + 384) & 255) - 128;
+    if (a[0] !== b[0] || a[4] !== b[4] || Math.abs(twist) > 58 || Math.hypot(b[1] - a[1], b[2] - a[2]) > 20)
+      return f.layers;
+    const out = a.slice(),
+      t = clamp(e.time, 0, 1);
+    out[1] = lerp(a[1], b[1], t);
+    out[2] = lerp(a[2], b[2], t);
+    out[8] = (Math.round(a[8] + twist * t) + 256) & 255;
+    links.set(a, out);
+  }
+  return f.layers.map((t) => links.get(t) || t);
+}
 function layers(e, f, alpha = 1, clean = false) {
   palette = e.team;
   suppressFx = clean;
   g.save();
   g.globalAlpha *= alpha;
   g.imageSmoothingEnabled = false;
-  for (const t of f.layers) {
+  for (const t of samplePose(e, f)) {
     const id = t[0];
     if (id >= 2 && id <= 4) {
       if (e.wp >= 0) mount('weapon', t, 3 * e.wp + id - 2);

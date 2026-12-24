@@ -54,15 +54,26 @@ function dbDrawHUD() {
     }
   }
   uiText(S.orb >= 3 ? '蚀月就绪' : '月珠', 138, 114, 16, '#93d6e1');
-  uiText(S.practice ? '试 招 场' : '月 下 墓 园', 640, 43, 23, '#fff5ce', 'center');
   uiText(
-    S.practice
-      ? S.freeze
-        ? '定格   /   A' + p.a + '   F' + p.i
-        : S.half
-          ? '0.4 ×    慢放'
-          : '1.0 ×    常速'
-      : '第 ' + Math.max(1, S.wave + 1) + ' / 3 波   ·   斩敌 ' + S.kills,
+    S.drill ? '五 击 试 炼' : S.practice ? '试 招 场' : '月 下 墓 园',
+    640,
+    43,
+    23,
+    '#fff5ce',
+    'center',
+  );
+  uiText(
+    S.drill
+      ? '完成 ' + S.drill.results.length + ' / 5 击    ·    ' + S.drill.points + ' / 10 分'
+      : S.practice
+        ? S.freeze
+          ? '定格   /   A' + p.a + '   F' + p.i
+          : S.half
+            ? '0.4 ×    慢放'
+            : '1.0 ×    常速'
+        : S.bossSignal > 0
+          ? '守 墓 人   ·   现 身'
+          : '第 ' + (S.wave + 1) + ' / 3 波   ·   斩敌 ' + S.kills + ' / 12',
     640,
     72,
     16,
@@ -108,10 +119,23 @@ function drillButtons(S) {
     ['p', 'Ⅱ  暂停', 1091, 22, 153, 49],
   ];
   if (S.practice) {
+    btn.push([
+      'b',
+      S.drill ? (S.drill.results.length === 5 ? 'B  再战' : 'B  退出') : 'B  试炼',
+      787,
+      82,
+      137,
+      44,
+    ]);
+    if (S.drill) {
+      btn.push(['reset', 'R  自由练习', 944, 82, 166, 44]);
+      return btn;
+    }
     btn.push(
       ['freeze', S.freeze ? 'Z  播放' : 'Z  定格', 944, 82, 133, 44],
       ['step', 'X  逐帧', 1091, 82, 153, 44],
     );
+    btn.push(['9', '9  伤攻击', 1109, 137, 135, 44]);
     btn.push(['solo', S.solo ? 'V  看实战' : 'V  看身法', 944, 137, 153, 44]);
     const start = S.mobile ? 370 : 132,
       w = S.mobile ? 122 : 128;

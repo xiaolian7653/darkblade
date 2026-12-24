@@ -12,24 +12,59 @@ function silhouette(color, ...pts) {
 function layers(e, fr, alpha = 1, clean = false) {
   const { a, i } = e,
     n = db.cha[a].length;
+  const progress = dbS.freeze || !e.mode ? 0 : clamp(e.time, 0, 1);
+  const clock = Math.min(i + progress, n - 0.001);
   const hits = fr.layers.filter(isHit);
   const attack = db.cha[a].some((f) => f.layers.some(isHit));
   const times = db.cha[a].filter((f) => f.layers.some(isHit)).map((f) => f.frame);
   let nearest = times.reduce((best, f) => (Math.abs(f - i) < Math.abs(best - i) ? f : best), times[0] ?? 0);
-  const elapsed = i - nearest,
+  const elapsed = clock - nearest,
     cut = clamp(elapsed / 2, -1, 1),
     spin = a === 97 || a === 74;
   const running = a === 1,
     dash = a === 13 || a === 14,
-    guard = [28, 29, 31].includes(a),
-    down = [24, 25].includes(a);
+    guard = e.mode === 'guard' || a === 32 || a === 29,
+    windup = e.mode === 'warn',
+    wind = windup ? 1 - e.plan / e.wind : 0,
+    braced = a === 29 ? 1 - clock / n : 0,
+    thrust = [90, 91, 98, 99].includes(a),
+    kick =
+      a === 40
+        ? Math.max(0, 1 - Math.abs(clock - 2.4) * 0.4)
+        : a === 98
+          ? clamp((clock - 15) / 4, 0, 1)
+          : a === 99
+            ? 1 - clock / n
+            : 0,
+    down = [24, 25, 26].includes(a);
   const airborne = e.y < 0,
     side = hits[0]?.[1] < 0 ? -1 : 1;
-  const phase = (i * TAU) / n,
+  const phase = (clock * TAU) / n,
     step = running ? Math.sin(phase) : 0,
     breathe = a === 0 ? Math.cos(phase) * 0.65 : 0;
-  const reach = attack ? Math.max(0, 1 - Math.abs(elapsed) * 0.36) : 0;
-  const lean = guard ? 1 : dash ? 12 : running ? 8 : a === 19 || a === 20 ? -6 : 4 + reach * 5;
+  const reach =
+    a === 90
+      ? 0.76 + 0.24 * Math.cos(clock * Math.PI)
+      : a === 91
+        ? Math.max(0, 1 - i * 0.3)
+        : thrust
+          ? clamp((clock - 2) / 3, 0, 1) * (a === 99 ? 0 : 1)
+          : attack
+            ? Math.max(0, 1 - Math.abs(elapsed) * 0.36)
+            : 0;
+  const lean = guard
+    ? 2 - 4 * braced
+    : windup
+      ? lerp(3, -4, Math.sin(wind * 2.3))
+      : thrust
+        ? 4 + reach * 5 - kick * 13
+        : dash
+          ? 12
+          : running
+            ? 8
+            : a === 19 || a === 20
+              ? -8 + (3 * i) / n
+              : 4 + reach * 5;
   const ink = '#070f22',
     shade = '#132143',
     steel = '#506589',
@@ -38,20 +73,43 @@ function layers(e, fr, alpha = 1, clean = false) {
     trim = ['#ffba77', '#c9faff', '#f3dcff'][e.team];
   g.save();
   g.globalAlpha *= alpha;
+  if (e.mode === 'rising') {
+    const u = clock / n,
+      handFirst = a === 15;
+    const lift = clamp((u - (handFirst ? 0.22 : 0.04)) / (handFirst ? 0.59 : 0.68), 0, 1);
+    const bend = Math.sin(Math.PI * lift);
+    g.translate(-3 * bend, (1 - lift * lift * (3 - 2 * lift)) * (handFirst ? 46 : 40));
+    g.rotate((handFirst ? -0.34 : 0.44) * bend);
+  }
   if (down) {
-    g.translate(-6, -6);
-    g.rotate(-1.41);
-    g.translate(0, 26);
+    const fall = a === 24 ? clamp(clock / 3, 0, 1) : a === 26 ? 1 - clamp(clock / (n - 1), 0, 1) : 1;
+    g.translate(-6 * fall, -6 * fall);
+    g.rotate(-1.41 * fall);
+    g.translate(0, 26 * fall);
   } else if (side < 0) g.scale(-1, 1);
-  const pelvis = reach * 4,
-    hip = -16 + breathe + Math.abs(step) * 2 + (dash ? 5 : guard ? 2 : 0);
+  const pelvis = (windup ? -3 * Math.sin(wind * Math.PI) : reach * 4) - braced * 3,
+    hip =
+      -16 +
+      breathe +
+      Math.abs(step) * 2 +
+      (dash ? 5 : guard ? 2 : windup ? 3 * Math.sin(wind * Math.PI) : 0);
   const shoulder = pelvis + lean,
     neck = hip - (dash ? 7 : 12);
   for (const leg of [-1, 1]) {
-    const x = running ? step * leg * 14 : airborne ? leg * 10 : leg * (12 + reach * 4);
-    const y = airborne
-      ? -4 - (leg < 0 ? 7 : 0)
-      : -1 - (running ? Math.max(0, leg * Math.cos(phase)) * 8 : 0);
+    const x =
+      leg > 0 && kick > 0
+        ? lerp(15, 27, kick)
+        : running
+          ? step * leg * 14
+          : airborne
+            ? leg * 10
+            : leg * (12 + reach * 4);
+    const y =
+      leg > 0 && kick > 0
+        ? -1 - kick * 17
+        : airborne
+          ? -4 - (leg < 0 ? 7 : 0)
+          : -1 - (running ? Math.max(0, leg * Math.cos(phase)) * 8 : 0);
     const dx = x - pelvis,
       dy = y - hip,
       len = Math.hypot(dx, dy) || 1;
@@ -127,25 +185,62 @@ function layers(e, fr, alpha = 1, clean = false) {
     (t) => 4 * (1 - t) + 0.25,
     accent,
   );
-  const handX = shoulder + (guard ? 9 : 6 + reach * 9),
-    handY = neck + (guard ? 3 : 8 - reach * 6 + cut * 2);
+  const drawBack = Math.sin(wind * Math.PI * 0.7);
+  let handX =
+      shoulder +
+      (guard
+        ? 11 - 3 * braced
+        : windup
+          ? 7 - 11 * drawBack
+          : thrust
+            ? 3 + reach * 12 - kick * 5
+            : 6 + reach * 9),
+    handY =
+      neck + (guard ? 6 - braced * 3 : windup ? 6 - 15 * drawBack : thrust ? 6 : 8 - reach * 6 + cut * 2);
+  if (guard) {
+    limb(g, shoulder - 3, neck + 2, shoulder, neck + 11, 4.8, 4, ink);
+    limb(g, shoulder, neck + 11, handX - 1, handY + 4, 4, 3, shade);
+  }
+  if (e.mode === 'rising') {
+    const u = clock / n,
+      k = clamp((u - 0.36) / 0.38, 0, 1);
+    if (a === 15) {
+      handX = lerp(shoulder + 2, handX, k);
+      handY = lerp(neck - 20, handY, k);
+    } else {
+      handX = lerp(shoulder + 14, handX, k);
+      handY = lerp(neck + 3, handY, k);
+    }
+  }
   const elbowX = handX - 8,
     elbowY = handY + 3;
   limb(g, shoulder, neck, elbowX, elbowY, 5, 4, ink);
   limb(g, elbowX, elbowY, handX, handY, 4.3, 3, steel);
   limb(g, elbowX, elbowY - 1, handX, handY - 1, 1.1, 0.7, rim);
   blob(g, handX, handY, 2.3, ink);
+  if (e.mode === 'rising' && clock / n < (a === 15 ? 0.55 : 0.4)) {
+    g.restore();
+    return;
+  }
   const up = a === 71 || a === 6 || a === 55 || a % 2 === 0;
-  const angle = guard
-    ? -1.33
-    : spin
-      ? phase * 3
-      : attack
-        ? (up ? -1 : 1) * cut * 1.28 - 0.19
-        : running || dash
-          ? -2.92
-          : -0.52;
-  if (!clean && attack && (hits.length || spin || Math.abs(elapsed) < 2)) {
+  let angle = windup
+    ? -0.48 - 1.78 * drawBack
+    : thrust
+      ? -0.035 - kick * 0.18
+      : guard
+        ? -1.34 - braced * 0.28
+        : spin
+          ? phase * 3
+          : attack
+            ? (up ? -1 : 1) * cut * 1.28 - 0.19
+            : running || dash
+              ? -2.92
+              : -0.52;
+  if (attack && !spin && !thrust && !windup && i > times.at(-1)) {
+    const back = clamp((clock - times.at(-1) - 0.6) / Math.max(1, n - times.at(-1) - 0.6), 0, 1);
+    angle = lerp(angle, -0.52, back * back * (3 - 2 * back));
+  }
+  if (!clean && !windup && !thrust && attack && (hits.length || spin || Math.abs(elapsed) < 2)) {
     g.save();
     g.translate(shoulder, neck + 5);
     g.rotate(angle);

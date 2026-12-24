@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "check": "node build.js --check",
-    "test": "node test.cjs && node sound-test.cjs",
+    "test": "node test.cjs && node combat-test.cjs && node rhythm-test.cjs && node entrance-test.cjs && node sound-test.cjs",
     "record": "node record.cjs"
   },
   "engines": {

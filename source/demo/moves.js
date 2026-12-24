@@ -13,8 +13,9 @@ function demoClip(id, count, strikes = [], steps = {}, power = 148) {
       if (!strikes.includes(i - 1) || (id === 97 && i % 4 === 0)) layers.push([289]);
     }
     if (id === 1 && (i === 1 || i === 6)) layers.push([296]);
-    if (id === 31 && !i) layers.push([288]);
-    if (id === 4 && !i) layers.push([292]);
+    if (id === 29 && !i) layers.push([287]);
+    if ((id === 4 && !i) || (id === 15 && i === 10)) layers.push([292]);
+    if (id === 16 && i === 7) layers.push([291]);
     if (id === 123 && !i) layers.push([314]);
     if (id === 52 && i === 4) layers.push([299]);
     const dx = steps[i] || 0;
@@ -32,6 +33,8 @@ for (const [id, n] of [
   [2, 7],
   [3, 7],
   [4, 5],
+  [15, 18],
+  [16, 23],
   [19, 5],
   [20, 6],
   [24, 4],
@@ -39,7 +42,7 @@ for (const [id, n] of [
   [26, 5],
   [28, 4],
   [29, 8],
-  [31, 7],
+  [32, 3],
   [52, 8],
   [75, 2],
   [119, 4],
@@ -58,6 +61,10 @@ demoClip(11, 6, [3, 4]);
 demoClip(12, 7, [2, 3]);
 demoClip(13, 9, [], { 1: 35, 2: 18, 3: 11, 4: 6, 5: 5 });
 demoClip(14, 7, [], { 1: 29, 2: 25, 3: 18, 4: 9 });
+demoClip(90, 10, [0, 2, 4, 6, 8], {}, 15);
+demoClip(91, 5, [1], {}, 120);
+demoClip(98, 21, [5, 6, 7], { 3: 3, 4: 2 }, 0);
+demoClip(99, 4, [0], {}, 310);
 demoClip(34, 9, [2, 5], {}, 188);
 demoClip(47, 10, [4, 5, 6], {}, 128);
 demoClip(48, 8, [3], {}, 194);
@@ -97,6 +104,8 @@ for (const [id, action, cost] of [
   [26, 40, 10],
   [27, 44, 12],
   [29, 123, 16],
+  [30, 90, 10],
+  [33, 98, 10],
   [36, 97, 14],
 ]) {
   const stats = Array(9).fill(0);
@@ -112,6 +121,7 @@ rule(0, 150, 251, 10);
 rule(13, 60, 60, 15);
 rule(13, 150, 251, 4);
 rule(13, 60, 251, 3);
+for (const id of [6, 7, 8]) rule(id, 60, 251, 33, -2);
 rule(6, 251, 251, 26, -3);
 rule(7, 251, 251, 20, -3);
 rule(8, 251, 251, 27, -3);

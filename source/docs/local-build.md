@@ -8,6 +8,9 @@
 ```sh
 node build.js --local "../local-assets/src"
 node test.cjs private/index.html
+node combat-test.cjs private/index.html
+node rhythm-test.cjs private/index.html
+node entrance-test.cjs private/index.html
 node sound-test.cjs private/index.html
 ```
 

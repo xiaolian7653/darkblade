@@ -7,17 +7,11 @@ const { spawn, spawnSync } = require('node:child_process'),
 (async () => {
   const exe = process.argv[2] || 'ffmpeg',
     browser = await chromium.launch();
+  // 录下开场、守卫补位和首领破土。中间的普通战斗按实际击杀数跳过。
   const shots = [
-    ['j', 103],
-    ['t', 7],
-    ['1', 65],
-    ['2', 46],
-    ['3', 42],
-    ['5', 26],
-    ['6', 57],
-    ['7', 30],
-    ['8', 57],
-    ['4', 106],
+    ['k', 85],
+    ['j', 133],
+    ['boss', 133],
   ];
   const frames = shots.reduce((n, s) => n + s[1], 0) + 13;
   const tmp = fs.mkdtempSync(path.join(__dirname, '_drafts-'));
@@ -27,9 +21,10 @@ const { spawn, spawnSync } = require('node:child_process'),
     const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
-    const src = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(
+    const src = fs.readFileSync(path.resolve(__dirname, process.argv[3] || 'index.html'), 'utf8').replace(
       '<script>',
       `<script>
+     window.requestAnimationFrame=()=>0;let seed=1234;Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
      window.recT=0;
      window.offline=new OfflineAudioContext(2,${frames}*1600,48000);
      window.AudioContext=function(){
@@ -76,6 +71,12 @@ const { spawn, spawnSync } = require('node:child_process'),
       for (let i = 0; i < n; i++) {
         const data = await p.evaluate((k) => {
           window.recT = k / 30;
+          const s = __DB.st,
+            e = s.ens[0];
+          if (s.drill && e.mode === 'warn' && e.plan < 0.105 && s.pl.mode !== 'guard') {
+            for (const type of ['keydown', 'keyup'])
+              window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyK' }));
+          }
           __DB.run(2);
           return document.getElementById('game').toDataURL('image/jpeg', 0.962).split(',')[1];
         }, index++);
@@ -84,10 +85,23 @@ const { spawn, spawnSync } = require('node:child_process'),
     }
     await grab(13);
     for (const [key, n] of shots) {
-      if (key === 'j') await p.keyboard.down(key);
-      else await p.keyboard.press(key);
+      if (key === 'boss') {
+        await p.keyboard.down('j');
+        await p.keyboard.press('m');
+        await p.evaluate(() => {
+          for (let n = 0; n < 3700; n += 3) {
+            if (__DB.st.kills >= 11) break;
+            __DB.run(3);
+          }
+          if (__DB.st.kills !== 11) throw Error('未抵达守墓人出场条件');
+        });
+        await p.keyboard.up('j');
+        await p.keyboard.press('m');
+        await p.keyboard.down('k');
+      } else await p.keyboard.down(key);
       await grab(n);
-      if (key === 'j') await p.keyboard.up(key);
+      console.log(key, await p.evaluate(() => [__DB.st.history.join(' '), __DB.st.drill?.points]));
+      await p.keyboard.up(key === 'boss' ? 'k' : key);
     }
     enc.stdin.end();
     if ((await end)[0]) throw Error('Video encoder failed');
@@ -134,7 +148,7 @@ const { spawn, spawnSync } = require('node:child_process'),
         '192k',
         '-movflags',
         '+faststart',
-        'preview.mp4',
+        process.argv[4] || 'preview.mp4',
       ],
       { stdio: 'inherit' },
     );

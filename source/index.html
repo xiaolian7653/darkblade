@@ -1,0 +1,3713 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>暗刃 · 月下墓园</title>
+<style>
+html,body{margin:0;height:100%;background:#030914;overflow:hidden;font-family:"KaiTi","STKaiti","Kaiti SC","Songti SC","SimSun",serif;-webkit-user-select:none;user-select:none}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{display:block;background:#030d16;box-shadow:0 0 70px rgba(0,0,0,.65);touch-action:none;cursor:default}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1280" height="720" aria-label="暗刃 · 月下墓园。按 J 攻击，T 进入试招场，P 查看操作。">请使用支持 Canvas 的浏览器。</canvas></div>
+
+<!-- 以下占位符由 build.js 替换为 src/*.js 的拼接结果 -->
+<script>
+'use strict';
+(function(){
+// src/00_core.js
+const W = 1280,
+  H = 720,
+  TAU = Math.PI * 2,
+  D = Math.PI / 180;
+const FONT = '"KaiTi","STKaiti","Kaiti SC","Songti SC","SimSun",serif';
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
+const pick = (a) => a[(Math.random() * a.length) | 0];
+function rng(a) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const cv = document.getElementById('game'),
+  g = cv.getContext('2d');
+let DPR = 1;
+function fit() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  cv.style.width = Math.floor(W * s) + 'px';
+  cv.style.height = Math.floor(H * s) + 'px';
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+}
+addEventListener('resize', fit);
+fit();
+
+// demo/moves.js
+// 公开版使用独立的动作曲线和碰撞点。与引擎共用动作编号和连段窗口。
+const db = { cha: {}, names: {}, skills: {}, damage: [], rules: [] };
+function demoClip(id, count, strikes = [], steps = {}, power = 148) {
+  const frames = [];
+  for (let i = 0; i < count; i++) {
+    const layers = [],
+      direction = (id === 34 && i > 4) || (id === 47 && i === 5) || id === 48 ? -1 : 1;
+    if (strikes.includes(i)) {
+      for (const side of id === 97 ? [1, -1] : [direction]) {
+        for (const x of [16, 36, 52]) for (const y of [-14, -34]) layers.push([0, x * side, y]);
+        if ((id >= 10 && id <= 12) || id === 97 || id === 55 || id === 66) layers.push([0, 31 * side, 14]);
+      }
+      if (!strikes.includes(i - 1) || (id === 97 && i % 4 === 0)) layers.push([289]);
+    }
+    if (id === 1 && (i === 1 || i === 6)) layers.push([296]);
+    if (id === 29 && !i) layers.push([287]);
+    if ((id === 4 && !i) || (id === 15 && i === 10)) layers.push([292]);
+    if (id === 16 && i === 7) layers.push([291]);
+    if (id === 123 && !i) layers.push([314]);
+    if (id === 52 && i === 4) layers.push([299]);
+    const dx = steps[i] || 0;
+    frames.push({ frame: i, rect: [-14, -39, 28, 39], layers, delta: [dx, 0] });
+  }
+  db.cha[id] = frames;
+  const row = Array(12).fill(0);
+  row[0] = id;
+  row[11] = power;
+  db.damage.push(row);
+}
+for (const [id, n] of [
+  [0, 22],
+  [1, 10],
+  [2, 7],
+  [3, 7],
+  [4, 5],
+  [15, 18],
+  [16, 23],
+  [19, 5],
+  [20, 6],
+  [24, 4],
+  [25, 7],
+  [26, 5],
+  [28, 4],
+  [29, 8],
+  [32, 3],
+  [52, 8],
+  [75, 2],
+  [119, 4],
+  [120, 8],
+  [121, 4],
+  [123, 5],
+])
+  demoClip(id, n);
+demoClip(5, 7, [3], { 1: 4, 2: 8, 3: 6 }, 122);
+demoClip(6, 8, [3, 4], { 1: 9, 2: 11, 3: 8 }, 134);
+demoClip(7, 10, [2, 3, 7, 8], { 1: 8, 2: 9, 6: 9, 7: 7 }, 150);
+demoClip(8, 8, [2, 3], { 1: 14, 2: 14 }, 180);
+demoClip(9, 7, [3], { 1: 9, 2: 12, 3: 7 }, 212);
+demoClip(10, 7, [3, 4]);
+demoClip(11, 6, [3, 4]);
+demoClip(12, 7, [2, 3]);
+demoClip(13, 9, [], { 1: 35, 2: 18, 3: 11, 4: 6, 5: 5 });
+demoClip(14, 7, [], { 1: 29, 2: 25, 3: 18, 4: 9 });
+demoClip(90, 10, [0, 2, 4, 6, 8], {}, 15);
+demoClip(91, 5, [1], {}, 120);
+demoClip(98, 21, [5, 6, 7], { 3: 3, 4: 2 }, 0);
+demoClip(99, 4, [0], {}, 310);
+demoClip(34, 9, [2, 5], {}, 188);
+demoClip(47, 10, [4, 5, 6], {}, 128);
+demoClip(48, 8, [3], {}, 194);
+demoClip(50, 4, [1, 2], { 0: 13, 1: 22, 2: 26, 3: 33 }, 80);
+demoClip(51, 6, [1], { 0: 15, 1: 14 }, 185);
+demoClip(53, 8, [2, 3, 4], { 1: 27, 2: 27, 3: 18, 4: 12 }, 180);
+demoClip(55, 10, [2, 6], {}, 165);
+demoClip(57, 10, [5], { 3: 18 }, 391);
+demoClip(58, 8, [4], { 2: 9 }, 191);
+demoClip(66, 4, [0, 1, 2, 3]);
+demoClip(67, 8, [0], {}, 240);
+demoClip(71, 6, [1, 2], {}, 184);
+demoClip(74, 8, [0, 1, 2, 3, 4], { 1: 20, 2: 26, 3: 30, 4: 26, 5: 17 });
+demoClip(
+  97,
+  20,
+  Array.from({ length: 20 }, (_, i) => i),
+  {},
+  76,
+);
+for (const id of [40, 41, 42, 43, 44, 45]) demoClip(id, 7, id === 44 ? [1, 4] : [2], { 1: 12 }, 177);
+for (let i = 78; i <= 89; i++) demoClip(i, i === 89 ? 5 : 3, [1], {}, 126);
+for (const [id, action, cost] of [
+  [0, 34, 9],
+  [1, 66, 8],
+  [2, 48, 7],
+  [3, 71, 8],
+  [4, 53, 9],
+  [6, 55, 9],
+  [8, 57, 10],
+  [9, 58, 9],
+  [10, 50, 7],
+  [15, 47, 12],
+  [16, 52, 5],
+  [20, 42, 10],
+  [25, 74, 11],
+  [26, 40, 10],
+  [27, 44, 12],
+  [29, 123, 16],
+  [30, 90, 10],
+  [33, 98, 10],
+  [36, 97, 14],
+]) {
+  const stats = Array(9).fill(0);
+  stats[8] = cost;
+  db.skills[action] = { id, stats };
+}
+function rule(source, front, rear, skill, key = -5) {
+  db.rules.push([db.rules.length, key, source, front, 9, 8, 252, 252, rear, 9, 8, 252, 252, skill]);
+}
+rule(0, 60, 60, 0);
+rule(0, 0, 60, 2);
+rule(0, 150, 251, 10);
+rule(13, 60, 60, 15);
+rule(13, 150, 251, 4);
+rule(13, 60, 251, 3);
+for (const id of [6, 7, 8]) rule(id, 60, 251, 33, -2);
+rule(6, 251, 251, 26, -3);
+rule(7, 251, 251, 20, -3);
+rule(8, 251, 251, 27, -3);
+
+// 由衰减包络、扫频和滤波噪声合成短音效，无需外部音频文件。
+const soundBank = {};
+function makeCue(id) {
+  const slash = [10, 11, 12, 15, 17, 20, 40].includes(id),
+    ring = [9, 21, 35, 41, 42].includes(id);
+  const n = Math.round(22050 * (ring ? 0.42 : slash ? 0.145 : 0.24));
+  const out = new Int16Array(n),
+    noise = rng(id * 377);
+  let low = 0;
+  for (let j = 0; j < n; j++) {
+    const t = j / 22050,
+      u = j / n,
+      env = Math.min(1, j / 64) * Math.exp(-6 * u) * (1 - u);
+    const w = noise() * 2 - 1;
+    low += (w - low) * (0.22 + 0.15 * Math.cos(u * 4));
+    const pitch = ring ? 700 + id * 19 : 120 + id * 12;
+    const sample = ring
+      ? Math.sin(TAU * t * pitch) * 0.45 + Math.sin(TAU * t * pitch * 1.48) * 0.3
+      : slash
+        ? low * Math.sin(Math.PI * u) * 2.5
+        : low + Math.sin(TAU * t * pitch * (1 - 0.43 * u)) * 0.46;
+    out[j] = Math.round(26000 * env * clamp(sample, -1, 1) * (id === 17 ? 0.4 : 1));
+  }
+  return btoa(String.fromCharCode(...new Uint8Array(out.buffer)));
+}
+for (let i = 1; i <= 42; i++) soundBank[i] = makeCue(i);
+
+// src/02_audio.js
+// 动作层音效由首次按键或触屏操作开启。
+let AC, master, fxBus;
+const clips = {},
+  lastSound = {},
+  soundStats = { count: 0, events: {}, errors: [] };
+const volume = { fx: 80, off: false };
+try {
+  const saved = JSON.parse(localStorage.getItem('darkblade.mixer.v1'));
+  if (Number.isFinite(saved?.fx)) volume.fx = clamp(saved.fx, 0, 100);
+  volume.off = saved?.off === true;
+} catch {}
+const audioTime = () => AC.currentTime;
+const bytes = (id) => Uint8Array.from(atob(soundBank[id]), (c) => c.charCodeAt(0));
+function audioInit() {
+  if (!AC) {
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    } catch {
+      return;
+    }
+    const limiter = AC.createDynamicsCompressor();
+    limiter.threshold.value = -9;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 9;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.12;
+    limiter.connect(AC.destination);
+    function channel(to) {
+      const v = AC.createGain();
+      v.connect(to);
+      return v;
+    }
+    master = channel(limiter);
+    fxBus = channel(master);
+    master.gain.value = 0;
+    mix(false);
+  }
+  if (AC.state === 'suspended' || AC.state === 'interrupted') AC.resume().catch(() => {});
+}
+function mix(save = true) {
+  if (save)
+    try {
+      localStorage.setItem('darkblade.mixer.v1', JSON.stringify(volume));
+    } catch {}
+  if (!AC) return;
+  const t = audioTime();
+  master.gain.setTargetAtTime(volume.off || document.hidden ? 0 : 0.91, t, 0.012);
+  fxBus.gain.setTargetAtTime(volume.fx / 100, t, 0.02);
+}
+function readEffect(id) {
+  if (!clips[id]) {
+    const numbers = new Int16Array(bytes(id).buffer);
+    const b = AC.createBuffer(1, numbers.length, 22050),
+      ch = b.getChannelData(0);
+    for (let i = 0; i < numbers.length; i++) ch[i] = numbers[i] / 32768;
+    clips[id] = b;
+  }
+  return clips[id];
+}
+function playSample(id, amp = 1, rate = 1, e = null) {
+  if (!AC || volume.off || !volume.fx || document.hidden || !soundBank[id]) return;
+  const t = audioTime();
+  if (t - (lastSound[id] ?? -1) < (id === 17 ? 0.092 : 0.042)) return;
+  lastSound[id] = t;
+  const src = AC.createBufferSource(),
+    v = AC.createGain();
+  src.buffer = readEffect(id);
+  src.playbackRate.value = rate;
+  v.gain.value = amp * (e?.team ? 0.68 : 1);
+  src.connect(v);
+  if (e && AC.createStereoPanner) {
+    const pan = AC.createStereoPanner();
+    pan.pan.value = clamp((e.x * scale - dbS.camX - 640) / 1150, -0.65, 0.65);
+    v.connect(pan);
+    pan.connect(fxBus);
+  } else v.connect(fxBus);
+  src.start(t);
+  soundStats.count++;
+  soundStats.events[id] = (soundStats.events[id] || 0) + 1;
+}
+function impactBass(hard) {
+  const t = audioTime();
+  if (t - (lastSound.bass ?? -1) < 0.05) return;
+  lastSound.bass = t;
+  const osc = AC.createOscillator(),
+    v = AC.createGain();
+  osc.frequency.setValueAtTime(hard ? 142 : 183, t);
+  osc.frequency.exponentialRampToValueAtTime(48, t + 0.13);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(hard ? 0.34 : 0.17, t + 0.006);
+  v.gain.exponentialRampToValueAtTime(0.0001, t + (hard ? 0.215 : 0.12));
+  osc.connect(v);
+  v.connect(fxBus);
+  osc.start(t);
+  osc.stop(t + 0.23);
+}
+function dbSfx(n, e) {
+  if (!AC || volume.off || !volume.fx || document.hidden) return;
+  const p = dbS.pl,
+    a = p.a;
+  if (n === 'hit' || n === 'hit2' || n === 'hurt') {
+    const hard = n !== 'hit';
+    // 某些大招的动作自带劈砍声。补足接触冲击，避免重放同一采样。
+    const id = n === 'hurt' ? 5 : hard ? 2 : dbS.combo % 2 ? 26 : 1;
+    if (!p.ult || a === 67) playSample(id, hard ? 0.92 : 0.76, 0.97 + (dbS.combo % 4) * 0.035, e);
+    impactBass(hard);
+    return;
+  }
+  const spec = {
+    jump: [12, 0.42, 1.24],
+
+    orb: [21, 0.43, 1.13],
+    ui: [40, 0.8, 1],
+    guard: [9, 0.85, 1],
+    die: [6, 0.47, 0.91],
+    warn: [41, 0.58, 0.87],
+    boss: [37, 0.63, 0.87],
+    fall: [36, 0.65, 0.9],
+    wave: [42, 0.72, 1],
+    swing: [10, 0.58, 1],
+    skill: [35, 0.85, 1],
+  };
+  if (spec[n]) playSample(...spec[n], e);
+}
+function soundFrame(e) {
+  if (!AC) return;
+  // 地面翻滚仅在首次位移时播放一次，空中闪避独立处理。
+  if (e.a === 13 || e.a === 14) {
+    if (e.a === 13 && e.i === 1) playSample(12, 0.72, 1, e);
+    if (e.a === 14 && e.i === 0) playSample(30, 0.61, 1, e);
+    return;
+  }
+  if (e.a === 32) return;
+  for (const token of frame(e).layers) {
+    const id = token[0] - 279;
+    if (id < 1 || id > 37 || !soundBank[id]) continue;
+    let gain =
+      {
+        2: 0.65,
+        3: 0.8,
+        8: 0.52,
+        9: 0.91,
+        10: 0.68,
+        12: 0.43,
+        13: 0.52,
+        14: 0.87,
+        15: 0.7,
+        16: 0.28,
+        17: 0.49,
+        20: 0.6,
+        30: 0.64,
+        35: 0.92,
+      }[id] ?? 0.64;
+    if (id === 17 && e.team) gain *= 0.38;
+    const rate = id === 10 ? 1.09 - 0.05 * ((e.a + e.i) % 5) : id === 17 ? (e.i === 1 ? 1.08 : 0.94) : 1;
+    playSample(id, gain, rate, e);
+  }
+}
+function soundInfo() {
+  return { volume: { ...volume }, state: AC?.state, stats: soundStats };
+}
+document.addEventListener('visibilitychange', () => mix(false));
+let audioDrag = null;
+const sliderStart = 365,
+  sliderWidth = 525;
+function setSlider(x) {
+  volume.fx = Math.round(clamp((x - sliderStart) / sliderWidth, 0, 1) * 20) * 5;
+  volume.off = false;
+  mix(false);
+}
+function audioClick(x, y, id) {
+  if (y < 451 || y > 506) return false;
+  if (x >= 943 && x <= 1059) {
+    volume.off = !volume.off;
+    mix();
+    dbSfx('ui');
+    return true;
+  }
+  if (x < sliderStart - 14 || x > sliderStart + sliderWidth + 14) return false;
+  audioDrag = { id };
+  cv.setPointerCapture(id);
+  setSlider(x);
+  return true;
+}
+function drawMixer() {
+  const width = (volume.fx * sliderWidth) / 100;
+  uiText('音效  ' + volume.fx, 247, 485, 17, '#aee0eb');
+  g.fillStyle = '#284859';
+  g.fillRect(sliderStart, 475, sliderWidth, 6);
+  g.fillStyle = '#ffce91';
+  g.fillRect(sliderStart, 475, width, 6);
+  blob(g, sliderStart + width, 478, 8, '#ffe3b6');
+  panel(943, 456, 116, 43, '#153748', '#416478');
+  uiText(volume.off ? 'M  开声' : 'M  静音', 1001, 484, 17, '#ffe2b2', 'center');
+}
+
+// src/03_draw.js
+function limb(c, x1, y1, x2, y2, w1, w2, col) {
+  const dx = x2 - x1,
+    dy = y2 - y1,
+    L = Math.hypot(dx, dy) || 1,
+    nx = -dy / L,
+    ny = dx / L;
+  c.fillStyle = col;
+  c.beginPath();
+  c.moveTo(x1 + nx * w1 * 0.5, y1 + ny * w1 * 0.5);
+  c.lineTo(x2 + nx * w2 * 0.5, y2 + ny * w2 * 0.5);
+  c.lineTo(x2 - nx * w2 * 0.5, y2 - ny * w2 * 0.5);
+  c.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5);
+  c.closePath();
+  c.fill();
+  c.beginPath();
+  c.arc(x1, y1, w1 * 0.5, 0, TAU);
+  c.fill();
+  c.beginPath();
+  c.arc(x2, y2, w2 * 0.5, 0, TAU);
+  c.fill();
+}
+function ribbon(c, pts, wFn, col) {
+  if (pts.length < 2) return;
+  const L = [],
+    R = [],
+    n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i],
+      a = pts[i > 0 ? i - 1 : 0],
+      b = pts[i < n - 1 ? i + 1 : n - 1];
+    let dx = b[0] - a[0],
+      dy = b[1] - a[1];
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l;
+    dy /= l;
+    const w = wFn(i / (n - 1)) * 0.5;
+    L.push([p[0] - dy * w, p[1] + dx * w]);
+    R.push([p[0] + dy * w, p[1] - dx * w]);
+  }
+  c.fillStyle = col;
+  c.beginPath();
+  c.moveTo(L[0][0], L[0][1]);
+  for (let i = 1; i < n; i++) c.lineTo(L[i][0], L[i][1]);
+  for (let i = n - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
+  c.closePath();
+  c.fill();
+}
+function blob(c, x, y, r, col) {
+  c.fillStyle = col;
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.fill();
+}
+
+// src/04_world.js
+// 静态层在 2x 像素网格上烘焙一次，实时只移动镜头和环境特效。
+const DGY = 505,
+  DLEN = 3400;
+let dbS = null,
+  dbBG = null;
+function dbMkBg() {
+  const r = rng(8421),
+    bg = { lamps: [], motes: [] };
+  let c;
+  function layer(w, h = 256) {
+    const a = document.createElement('canvas');
+    a.width = w;
+    a.height = h;
+    c = a.getContext('2d');
+    return a;
+  }
+  const box = (x, y, w, h, col) => {
+    c.fillStyle = col;
+    c.fillRect(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(h));
+  };
+  function poly(color, ...xy) {
+    c.fillStyle = color;
+    c.beginPath();
+    for (let i = 0; i < xy.length; i += 2) c.lineTo(Math.round(xy[i]), Math.round(xy[i + 1]));
+    c.closePath();
+    c.fill();
+  }
+  function stroke(col, x, y, X, Y, w = 1) {
+    c.strokeStyle = col;
+    c.lineWidth = w;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(X, Y);
+    c.stroke();
+  }
+  function grad(y, h, stops, w = c.canvas.width) {
+    const grd = c.createLinearGradient(0, y, 0, y + h);
+    for (const [p, col] of stops) grd.addColorStop(p, col);
+    box(0, y, w, h, grd);
+  }
+  function glow(x, y, d, col) {
+    const q = c.createRadialGradient(x, y, 0, x, y, d);
+    q.addColorStop(0, col);
+    q.addColorStop(1, col.slice(0, 7) + '00');
+    box(x - d, y - d, 2 * d, 2 * d, q);
+  }
+  // 周期噪声产生碎云、月海和雾带。
+  const noiseMap = Float32Array.from({ length: 65536 }, () => r());
+  function noise(x, y) {
+    const i = Math.floor(x),
+      j = Math.floor(y);
+    let a = x - i,
+      b = y - j;
+    a = a * a * (3 - 2 * a);
+    b = b * b * (3 - 2 * b);
+    const n = (u, v) => noiseMap[(u & 255) + 256 * (v & 255)];
+    return lerp(lerp(n(i, j), n(i + 1, j), a), lerp(n(i, j + 1), n(i + 1, j + 1), a), b);
+  }
+  function detail(x, y) {
+    return (
+      0.48 * noise(x, y) +
+      0.26 * noise(x * 2, y * 2) +
+      0.15 * noise(x * 4, y * 4) +
+      0.075 * noise(x * 8, y * 8) +
+      0.035 * noise(x * 16, y * 16)
+    );
+  }
+  bg.sky = layer(710);
+  grad(0, 256, [
+    [0, '#060d27'],
+    [0.36, '#182f5d'],
+    [0.7, '#4188a9'],
+    [1, '#abebde'],
+  ]);
+  const mx = 347,
+    my = 114,
+    radius = 64;
+  glow(mx, my, 232, '#279deaa8');
+  glow(mx, my, 126, '#69f1ffe8');
+  glow(mx, my, 83, '#cfffffff');
+  for (let i = 0; i < 730; i++) {
+    const x = r() * 710,
+      y = r() * 184;
+    box(x, y, 1, 1, 'rgba(211,252,255,' + r() ** 3 + ')');
+    if (r() < 0.025) {
+      glow(x, y, 6, '#aee8ff88');
+      box(x - 1, y, 3, 1, '#cff8ff85');
+      box(x, y - 2, 1, 5, '#cff8ff77');
+    }
+  }
+  for (let i = -radius; i <= radius; i++)
+    for (let j = -radius; j <= radius; j++) {
+      const d = Math.hypot(i, j) / radius;
+      if (d > 1) continue;
+      const f = detail(i / 15 + 18, j / 16 + 12),
+        m = detail(i / 7, j / 9);
+      const k = Math.round(clamp((f - 0.48) * 5 + m * 0.4, 0, 1) * 5) / 5;
+      const dim = k * 0.76 * (1 - d ** 4) + 0.14 * (1 + j / radius);
+      box(
+        mx + i,
+        my + j,
+        1,
+        1,
+        'rgb(' +
+          Math.round(245 - 100 * dim) +
+          ',' +
+          Math.round(255 - 41 * dim) +
+          ',' +
+          Math.round(245 - 22 * dim) +
+          ')',
+      );
+    }
+  for (let i = 0; i < 95; i++) {
+    const h = r() * TAU,
+      d = r() ** 0.5 * 59,
+      s = 1 + 4 * r() ** 4;
+    c.beginPath();
+    c.ellipse(mx + Math.cos(h) * d, my + Math.sin(h) * d, s * (1 - (0.4 * d) / 59), s, h, 0, TAU);
+    c.strokeStyle = '#82c6da40';
+    c.stroke();
+    c.fillStyle = '#faffed40';
+    c.fill();
+  }
+  bg.clouds = layer(1024, 237);
+  const cloud = c.createImageData(1024, 237);
+  for (let y = 0; y < 237; y++)
+    for (let x = 0; x < 1024; x++) {
+      const X = x / 64,
+        Y = y / 22;
+      const bend = detail(X, Y * 0.51) * 1.14;
+      let f = detail(X, Y + bend);
+      f += 0.04 * Math.sin(Y * 2.7 + X) - 0.06 * Math.cos(Y * 1.8);
+      const a = clamp((f - 0.465) * 4.5, 0, 1);
+      if (a <= 0) continue;
+      const l = clamp((0.65 - f) * 4, 0, 1),
+        v = Math.round(l * 6) / 6;
+      const lum =
+        (0.52 + 0.48 * Math.cos(((x - 340) * TAU) / 1024)) * (0.32 + 0.68 * Math.sin((Math.PI * y) / 236));
+      const i = (y * 1024 + x) * 4;
+      cloud.data.set(
+        [22 + 127 * v * lum, 42 + 159 * v * lum, 76 + 166 * v * lum, 210 * a * (1 - 0.55 * lum)],
+        i,
+      );
+    }
+  c.putImageData(cloud, 0, 0);
+  // 远山和针叶林
+  function fir(x, y, h, col) {
+    box(x, y - h, 1, h, col);
+    for (let i = 0; i < 5; i++) {
+      const w = (0.045 + i * 0.033) * h,
+        k = y - h + i * h * 0.16;
+      poly(col, x, k - 2, x + w, k + h * 0.29, x, k + h * 0.24, x - w, k + h * 0.29);
+    }
+  }
+  bg.forest = layer(824);
+  for (let i = 0; i < 2; i++) {
+    const col = ['#386585', '#274f72'][i];
+    for (let x = 0; x < 824; x++) {
+      const y = 141 + i * 24 + 21 * Math.cos((x - 340) * 0.015) + 28 * detail(x / 60, 16 + i);
+      box(x, y, 1, 257 - y, col);
+      if (r() < 0.36) fir(x, y + 2, 5 + r() * 18, col);
+    }
+    grad(132, 120, [
+      [0, '#70dbed00'],
+      [1, '#7ce4dcaa'],
+    ]);
+  }
+  bg.castle = layer(984);
+  const wall = '#142e50',
+    roof = '#0e213e',
+    light = '#38607b',
+    shade = '#102842';
+  function lancet(x, y, w, h) {
+    const lit = r() < 0.33;
+    if (lit) glow(x, y + h * 0.56, w * 2.4, '#ffbf7044');
+    const col = lit ? '#ffd193' : '#3e7794';
+    poly(
+      roof,
+      x - w / 2 - 1,
+      y + h + 1,
+      x - w / 2 - 1,
+      y + 4,
+      x,
+      y - 2,
+      x + w / 2 + 1,
+      y + 4,
+      x + w / 2 + 1,
+      y + h + 1,
+    );
+    poly(col, x - w / 2, y + h, x - w / 2, y + 3, x, y, x + w / 2, y + 3, x + w / 2, y + h);
+    if (w > 3) box(x, y + 2, 1, h - 2, shade);
+    if (h > 9) box(x - w / 2, y + h * 0.44, w, 1, shade);
+  }
+  function spire(x, y, w, h, cap) {
+    const z = y - h;
+    box(x - w / 2, z, w, h, wall);
+    box(x - w / 2, z, w * 0.25, h, shade);
+    box(x + w / 2 - 2, z, 2, h, light);
+    for (let i = 0; i < h; i += 23) {
+      box(x - w / 2 - 1, z + i, w + 2, 2, roof);
+      box(x - w / 2 - 1, z + i, w + 2, 1, light);
+    }
+    poly(
+      roof,
+      x - w * 0.64,
+      z + 2,
+      x - w * 0.31,
+      z - cap * 0.31,
+      x,
+      z - cap,
+      x + w * 0.32,
+      z - cap * 0.31,
+      x + w * 0.64,
+      z + 2,
+    );
+    poly('#1d405e', x, z - cap, x + w * 0.32, z - cap * 0.31, x + w * 0.64, z + 1, x, z);
+    box(x, z - cap - 7, 1, 12, roof);
+    box(x - 2, z - cap - 4, 5, 1, roof);
+    if (w > 8) {
+      for (let i = 0; i < Math.min(h - 15, 53); i += 23)
+        for (let j = -1; j <= 1; j += 2) lancet(x + j * w * 0.21, z + 5 + i, Math.max(2, w * 0.2), 12);
+    }
+  }
+  function cathedral(x, y, s) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s, s);
+    for (let i = 0; i < 9; i++) spire(-58 + r() * 116, 0, 7 + r() * 11, 42 + r() * 45, 17 + r() * 43);
+    spire(-12, 0, 19, 108, 51);
+    spire(-31, 0, 10, 93, 31);
+    box(-40, -63, 80, 64, wall);
+    for (let j = -1; j <= 1; j += 2) {
+      spire(34 * j, 0, 18, 82, 42);
+      spire(50 * j, 0, 8, 49, 19);
+      for (let k = 0; k < 2; k++) {
+        c.beginPath();
+        c.moveTo(34 * j, -64 + k * 14);
+        c.quadraticCurveTo(37 * j, -48 + k * 14, 51 * j, -41 + k * 14);
+        c.lineWidth = 3;
+        c.strokeStyle = wall;
+        c.stroke();
+      }
+    }
+    poly(roof, -27, -56, 0, -89, 27, -56);
+    poly(wall, -22, -58, 0, -84, 22, -58, 22, 0, -22, 0);
+    for (let i = -2; i <= 2; i++) lancet(8 * i, -37, 4, 30);
+    glow(0, -57, 18, '#ff995244');
+    for (let i = 0; i < 12; i++) {
+      const a = (i * TAU) / 12;
+      stroke('#d7ad83', 4 * Math.cos(a), -57 + 4 * Math.sin(a), 9 * Math.cos(a), -57 + 9 * Math.sin(a), 2);
+    }
+    for (const d of [2, 10, 12]) {
+      c.beginPath();
+      c.arc(0, -57, d, 0, TAU);
+      c.lineWidth = 1;
+      c.strokeStyle = d === 12 ? roof : '#ffc386';
+      c.stroke();
+    }
+    c.restore();
+  }
+  for (let j = 0; j < 24; j++) {
+    const x = j * 44,
+      z = 185 + Math.round(Math.sin((x - 239) / 71) * 6);
+    box(x, z, 46, 6, wall);
+    box(x, z, 46, 1, light);
+    box(x, z - 5, 3, 6, wall);
+    c.beginPath();
+    c.moveTo(x, z);
+    c.lineTo(x + 44, z);
+    c.lineTo(x + 44, 244);
+    c.lineTo(x + 40, 244);
+    c.quadraticCurveTo(x + 44, z + 12, x + 22, z + 6);
+    c.quadraticCurveTo(x, z + 12, x + 4, 244);
+    c.lineTo(x, 244);
+    c.fillStyle = shade;
+    c.fill();
+  }
+  cathedral(116, 188, 0.89);
+  cathedral(541, 186, 0.72);
+  cathedral(865, 182, 0.95);
+  for (const x of [23, 205, 476, 640, 679, 730, 777]) {
+    spire(x, 189, 14, 35 + r() * 29, 19 + r() * 19);
+    spire(x + 13, 189, 7, 25 + r() * 14, 23);
+  }
+  grad(132, 116, [
+    [0, '#6cd6e600'],
+    [0.65, '#65bfd7aa'],
+    [1, '#ace8df'],
+  ]);
+  bg.trees = layer(1306);
+  function branch(x, y, h, a, w, depth) {
+    const X = x + Math.cos(a) * h,
+      Y = y + Math.sin(a) * h;
+    poly('#0b2139', x - w, y, x + w, y, X + w * 0.57, Y, X - w * 0.57, Y);
+    stroke('#0c223a', x, y, X, Y, Math.max(0.62, w));
+    if (depth) {
+      branch(X, Y, h * (0.66 + 0.22 * r()), a + (r() - 0.5) * 1.12, w * 0.67, depth - 1);
+      branch(
+        X,
+        Y,
+        h * (0.46 + 0.37 * r()),
+        a + (r() > 0.5 ? -1 : 1) * (0.38 + r() * 0.74),
+        w * 0.54,
+        depth - 1,
+      );
+    }
+  }
+  for (const x of [5, 651, 978, 1295]) {
+    for (let j = -1; j <= 1; j++) branch(x, 255, 38 + 18 * r(), -1.57 + j * 0.3, 6, 7);
+  }
+  bg.graves = layer(1306);
+  for (let i = 0; i < 116; i++) {
+    const x = r() * 1306,
+      h = r() * 38 + 12,
+      y = 257 + r() * 12;
+    c.save();
+    c.translate(x, y);
+    c.rotate((r() - 0.5) * 0.42);
+    const col = r() < 0.46 ? '#244862' : '#163751';
+    if (i % 3) {
+      box(-2, -h, 4, h, col);
+      box(-8, -h * 0.76, 16, 4, col);
+      box(-5, -h * 0.32, 10, h * 0.34, col);
+      box(-8, -h * 0.76, 16, 1, '#5694a9');
+    } else {
+      poly(col, -7, 0, -7, -h + 5, -4, -h, 4, -h, 7, -h + 5, 7, 0);
+      box(-4, -h, 8, 1, '#6298a9');
+      box(0, -h + 5, 1, 9, light);
+      box(-3, -h + 8, 7, 1, light);
+    }
+    c.restore();
+  }
+  grad(167, 89, [
+    [0, '#75c9e400'],
+    [0.65, '#7bdce677'],
+    [1, '#9ee8e6b0'],
+  ]);
+
+  bg.rail = layer(1702);
+  for (let x = 0; x < 1710; x += 76) {
+    box(x - 3, 222, 6, 32, '#13344b');
+    box(x - 5, 220, 10, 4, '#1a4056');
+    box(x - 5, 220, 10, 1, '#95dbea');
+    poly('#103044', x - 4, 219, x, 213, x + 4, 219);
+    for (let j = 0; j < 2; j++) {
+      c.beginPath();
+      c.moveTo(x, 224 + j * 6);
+      c.quadraticCurveTo(x + 38, 248 + j * 6, x + 76, 224 + j * 6);
+      c.strokeStyle = '#163852';
+      c.setLineDash([2, 1]);
+      c.lineWidth = 1.5;
+      c.stroke();
+      c.setLineDash([]);
+    }
+    if (x % 304 === 0 || x === 76 || x === 1064) {
+      box(x - 2, 198, 4, 26, '#0c2844');
+      box(x - 7, 198, 14, 3, '#0b243e');
+      poly('#101f36', x - 7, 187, x, 179, x + 7, 187);
+      box(x - 5, 187, 10, 11, '#371f36');
+      box(x - 4, 187, 8, 11, '#ffaf54');
+      box(x - 2, 187, 4, 10, '#fff6b5');
+      box(x - 7, 186, 14, 2, '#0a1d32');
+      box(x, 187, 1, 11, '#785045');
+      box(x, 176, 1, 7, '#0c1f32');
+      glow(x, 192, 22, '#ff9f4b88');
+      bg.lamps.push([x * 2, 384]);
+    }
+  }
+  // 由错开的湿石砖、细小的石缝、碎草组成可滚动的战斗平台。
+  bg.path = layer(1704, 108);
+  box(0, 0, 1704, 108, '#040d1b');
+  for (let row = 0; row < 6; row++) {
+    for (let x = -32; x < 1704;) {
+      const w = Math.floor(19 + r() * 42),
+        y = row === 0 ? 0 : row * 10 - 4;
+      box(x, y, w - 1, row ? 9 : 5, row ? pickStone() : r() < 0.45 ? '#37617a' : '#274964');
+      function pickStone() {
+        return ['#132b43', '#142b40', '#1c3448', '#102438'][Math.floor(r() * 4)];
+      }
+      box(x + 1, y, w - 3, 1, row ? '#325066' : '#87c6d5');
+      for (let j = 0; j < 6; j++)
+        box(x + r() * (w - 8), y + 1 + r() * (row ? 8 : 4), r() * 7, 1, j % 2 ? '#0a162651' : '#90bdd924');
+      x += w;
+    }
+  }
+  grad(0, 108, [
+    [0, '#050e2100'],
+    [0.26, '#050d20bc'],
+    [0.62, '#050d1afa'],
+    [1, '#040a17'],
+  ]);
+  bg.grass = layer(1704, 26);
+  for (let i = 0; i < 410; i++) {
+    const x = r() * 1704;
+    for (let j = 0; j < 9; j++) {
+      const k = x + r() * 13,
+        h = r() ** 2 * 9;
+      poly('#132d40', k - 1, 26, k, 26, k - 5 + r() * 10, 26 - h);
+    }
+  }
+  bg.mist = layer(1024, 80);
+  const fog = c.createImageData(1024, 80);
+  for (let j = 0; j < 80; j++)
+    for (let i = 0; i < 1024; i++) {
+      const v = detail(i / 64, j / 14 + 6);
+      fog.data.set(
+        [160, 235, 247, Math.max(0, v - 0.29) * Math.sin((j / 80) * Math.PI) * 190],
+        (j * 1024 + i) * 4,
+      );
+    }
+  c.putImageData(fog, 0, 0);
+  for (let j = 0; j < 95; j++) bg.motes.push([r() * 1500, r() * 336, r() * 11 + 5, r() * TAU]);
+  return bg;
+}
+function dbDrawBg() {
+  const B = dbBG,
+    S = dbS,
+    t = S.t,
+    cx = S.camX;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  function paintLayer(img, x, y = 0) {
+    g.drawImage(img, Math.round(x), Math.round(y), img.width * 2, img.height * 2);
+  }
+  function flow(img, x, y) {
+    let a = ((x % 2048) + 2048) % 2048;
+    paintLayer(img, -a, y);
+    if (a > 768) paintLayer(img, 2048 - a, y);
+  }
+  paintLayer(B.sky, -cx * 0.045);
+  flow(B.clouds, cx * 0.085 + t * 5, 0);
+  paintLayer(B.forest, -cx * 0.16);
+  // 试招的相机起点位于关卡中段，在该处为浮空技留出干净的月面。
+  const scroll = S.practice ? Math.max(0, cx - 990) : cx;
+  paintLayer(B.castle, -scroll * 0.102);
+  g.globalAlpha = 0.82;
+  paintLayer(B.trees, -scroll * 0.064);
+  g.globalAlpha = 1;
+  for (let i = 0; i < 9; i++) {
+    const x = 1100 - ((t * 31 + i * 19 + cx * 0.13 + 273) % 1550) + 18 * Math.sin(i * 3);
+    const y = 209 + Math.sin(i * 2) * 24 + Math.sin(t + i) * 6 + Math.sin(t * 0.44) * 19,
+      dy = Math.sin(t * 6 + i * 2) * 4 - 2;
+    g.fillStyle = '#0c2641';
+    g.beginPath();
+    g.moveTo(x - 8, y + dy);
+    g.quadraticCurveTo(x - 4, y - 4, x, y);
+    g.quadraticCurveTo(x + 5, y - 4, x + 8, y + dy);
+    g.quadraticCurveTo(x + 4, y - 1, x, y + 3);
+    g.fill();
+  }
+  // 远景保留月面构图，近景绕地平线缩放，脚下的石砖与战斗坐标同步。
+  const nearLayer = (img, offset, top = 0) => {
+    g.drawImage(
+      img,
+      Math.round(-offset),
+      DGY + (top - DGY) * zoom,
+      img.width * 2 * zoom,
+      img.height * 2 * zoom,
+    );
+  };
+  nearLayer(B.graves, Math.min(cx * 0.595, B.graves.width * 2 * zoom - W));
+  flow(B.mist, cx * 0.65 - t * 19, 370);
+  nearLayer(B.rail, cx * 0.96);
+  for (const [px, py] of B.lamps) {
+    const x = px * zoom - cx * 0.96,
+      y = DGY + (py - DGY) * zoom;
+    if (x < -60 || x > 1340) continue;
+    const glow = g.createRadialGradient(x, y, 1, x, y, zoom * (49 + 3 * Math.sin(t * 8 + x)));
+    glow.addColorStop(0, '#ffed9ea8');
+    glow.addColorStop(0.4, '#ff9c4836');
+    glow.addColorStop(1, '#ff662200');
+    g.fillStyle = glow;
+    g.fillRect(x - 55, y - 55, 110, 110);
+  }
+  g.globalAlpha = 0.38;
+  flow(B.mist, cx * 0.96 + t * 25, 409);
+  g.globalAlpha = 1;
+  nearLayer(B.grass, cx, 453);
+  g.fillStyle = '#040a17';
+  g.fillRect(0, DGY, W, H - DGY);
+  nearLayer(B.path, cx, DGY);
+  if (!S.practice && S.wave) {
+    g.fillStyle = S.wave === 2 ? '#b32b573d' : '#553ac826';
+    g.fillRect(0, 0, W, 505);
+  }
+  const edgeShade = g.createLinearGradient(0, 0, W, 0);
+  for (const [d, col] of [
+    [0, '#03071b9c'],
+    [0.23, '#08163300'],
+    [0.78, '#08163300'],
+    [1, '#03071ba8'],
+  ])
+    edgeShade.addColorStop(d, col);
+  g.fillStyle = edgeShade;
+  g.fillRect(0, 0, W, H);
+  for (const [u, v, w, k] of B.motes) {
+    const x = ((u + 3000 - cx * 0.73 + Math.sin(t * 0.5 + k) * 20 + t * w * 0.64) % 1500) - 100,
+      y = 500 - ((v + t * w) % 336);
+    const a = 0.5 + 0.46 * Math.sin(k + t * 2);
+    g.globalAlpha = a;
+    const gold = k < 1.55 || S.wave === 2;
+    if (w > 10) blob(g, x, y, 4, gold ? '#ff985637' : '#92eaff24');
+    g.fillStyle = gold ? '#ffdf95' : '#c2fffa';
+    g.fillRect(Math.round(x), Math.round(y), 2, 2);
+  }
+  g.restore();
+}
+
+// demo/actors.js
+// 公开演示角色。以脚底为原点，用关节、斗篷和带弧度的刀刃绘制姿势。
+function isHit(row) {
+  return [0, 1, 15].includes(row[0]);
+}
+function silhouette(color, ...pts) {
+  g.fillStyle = color;
+  g.beginPath();
+  for (let i = 0; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+  g.closePath();
+  g.fill();
+}
+function layers(e, fr, alpha = 1, clean = false) {
+  const { a, i } = e,
+    n = db.cha[a].length;
+  const progress = dbS.freeze || !e.mode ? 0 : clamp(e.time, 0, 1);
+  const clock = Math.min(i + progress, n - 0.001);
+  const hits = fr.layers.filter(isHit);
+  const attack = db.cha[a].some((f) => f.layers.some(isHit));
+  const times = db.cha[a].filter((f) => f.layers.some(isHit)).map((f) => f.frame);
+  let nearest = times.reduce((best, f) => (Math.abs(f - i) < Math.abs(best - i) ? f : best), times[0] ?? 0);
+  const elapsed = clock - nearest,
+    cut = clamp(elapsed / 2, -1, 1),
+    spin = a === 97 || a === 74;
+  const running = a === 1,
+    dash = a === 13 || a === 14,
+    guard = e.mode === 'guard' || a === 32 || a === 29,
+    windup = e.mode === 'warn',
+    wind = windup ? 1 - e.plan / e.wind : 0,
+    braced = a === 29 ? 1 - clock / n : 0,
+    thrust = [90, 91, 98, 99].includes(a),
+    kick =
+      a === 40
+        ? Math.max(0, 1 - Math.abs(clock - 2.4) * 0.4)
+        : a === 98
+          ? clamp((clock - 15) / 4, 0, 1)
+          : a === 99
+            ? 1 - clock / n
+            : 0,
+    down = [24, 25, 26].includes(a);
+  const airborne = e.y < 0,
+    side = hits[0]?.[1] < 0 ? -1 : 1;
+  const phase = (clock * TAU) / n,
+    step = running ? Math.sin(phase) : 0,
+    breathe = a === 0 ? Math.cos(phase) * 0.65 : 0;
+  const reach =
+    a === 90
+      ? 0.76 + 0.24 * Math.cos(clock * Math.PI)
+      : a === 91
+        ? Math.max(0, 1 - i * 0.3)
+        : thrust
+          ? clamp((clock - 2) / 3, 0, 1) * (a === 99 ? 0 : 1)
+          : attack
+            ? Math.max(0, 1 - Math.abs(elapsed) * 0.36)
+            : 0;
+  const lean = guard
+    ? 2 - 4 * braced
+    : windup
+      ? lerp(3, -4, Math.sin(wind * 2.3))
+      : thrust
+        ? 4 + reach * 5 - kick * 13
+        : dash
+          ? 12
+          : running
+            ? 8
+            : a === 19 || a === 20
+              ? -8 + (3 * i) / n
+              : 4 + reach * 5;
+  const ink = '#070f22',
+    shade = '#132143',
+    steel = '#506589',
+    rim = '#adb9d1';
+  const accent = ['#ff344d', '#41dbff', '#c180ff'][e.team],
+    trim = ['#ffba77', '#c9faff', '#f3dcff'][e.team];
+  g.save();
+  g.globalAlpha *= alpha;
+  if (e.mode === 'rising') {
+    const u = clock / n,
+      handFirst = a === 15;
+    const lift = clamp((u - (handFirst ? 0.22 : 0.04)) / (handFirst ? 0.59 : 0.68), 0, 1);
+    const bend = Math.sin(Math.PI * lift);
+    g.translate(-3 * bend, (1 - lift * lift * (3 - 2 * lift)) * (handFirst ? 46 : 40));
+    g.rotate((handFirst ? -0.34 : 0.44) * bend);
+  }
+  if (down) {
+    const fall = a === 24 ? clamp(clock / 3, 0, 1) : a === 26 ? 1 - clamp(clock / (n - 1), 0, 1) : 1;
+    g.translate(-6 * fall, -6 * fall);
+    g.rotate(-1.41 * fall);
+    g.translate(0, 26 * fall);
+  } else if (side < 0) g.scale(-1, 1);
+  const pelvis = (windup ? -3 * Math.sin(wind * Math.PI) : reach * 4) - braced * 3,
+    hip =
+      -16 +
+      breathe +
+      Math.abs(step) * 2 +
+      (dash ? 5 : guard ? 2 : windup ? 3 * Math.sin(wind * Math.PI) : 0);
+  const shoulder = pelvis + lean,
+    neck = hip - (dash ? 7 : 12);
+  for (const leg of [-1, 1]) {
+    const x =
+      leg > 0 && kick > 0
+        ? lerp(15, 27, kick)
+        : running
+          ? step * leg * 14
+          : airborne
+            ? leg * 10
+            : leg * (12 + reach * 4);
+    const y =
+      leg > 0 && kick > 0
+        ? -1 - kick * 17
+        : airborne
+          ? -4 - (leg < 0 ? 7 : 0)
+          : -1 - (running ? Math.max(0, leg * Math.cos(phase)) * 8 : 0);
+    const dx = x - pelvis,
+      dy = y - hip,
+      len = Math.hypot(dx, dy) || 1;
+    const lift = Math.sqrt(Math.max(0, 12 ** 2 - len ** 2 / 4));
+    const kx = (x + pelvis) * 0.5 + (dy / len) * lift,
+      ky = (hip + y) * 0.5 - (dx / len) * lift;
+    limb(g, pelvis, hip, kx, ky, 7, 4, ink);
+    limb(g, kx, ky, x, y, 4.6, 3.4, ink);
+    limb(g, x, y, x + 3, y, 3, 2.4, ink);
+    if (leg > 0) {
+      limb(g, kx, ky, x, y - 2, 3.4, 2.4, shade);
+      limb(g, kx, ky, kx + 1, ky + 1, 2, 2, steel);
+    }
+  }
+  const trail = 22 + (dash ? 16 : running ? 9 : 0);
+  const flutter = Math.sin(phase + 1) * 2;
+  silhouette(
+    ink,
+    shoulder - 3,
+    neck - 3,
+    shoulder - trail,
+    neck + 5 + flutter,
+    shoulder - trail + 6,
+    neck + 7 + flutter,
+    shoulder - trail - 4,
+    neck + 16 + flutter,
+    pelvis + 4,
+    hip + 3,
+    shoulder + 4,
+    neck,
+  );
+  silhouette(
+    shade,
+    shoulder - 3,
+    neck,
+    shoulder - trail + 2,
+    neck + 5 + flutter,
+    shoulder - trail + 9,
+    neck + 6 + flutter,
+    pelvis,
+    hip,
+  );
+  limb(g, pelvis, hip, shoulder, neck, 9, 12, ink);
+  silhouette(steel, shoulder - 4, neck, shoulder + 5, neck, shoulder + 3, neck + 5, pelvis + 2, hip);
+  silhouette(shade, shoulder - 4, neck + 1, shoulder + 3, neck + 2, pelvis + 2, hip, pelvis - 4, hip);
+  limb(g, pelvis - 4, hip, pelvis + 4, hip - 1, 1.5, 1.5, accent);
+  limb(g, shoulder - 3, neck, shoulder - 10, neck + 5, 5, 3, ink);
+  limb(g, shoulder - 10, neck + 5, pelvis - 4, hip, 3, 3, shade);
+  const headX = shoulder + 1,
+    headY = neck - 6;
+  g.save();
+  g.translate(headX, headY);
+  silhouette(ink, -8, 5, -6, -4, -2, -8, 4, -6, 7, -2, 5, 5, 0, 7);
+  silhouette(shade, -7, 2, -5, -4, -2, -7, 4, -5, 6, -2, -2, -3);
+  silhouette(steel, -5, -4, -2, -7, 4, -5, 6, -2, 3, -4, -2, -6);
+  silhouette(accent, -1, -1, 6, -2, 4, 0.7, 1, 1);
+  limb(g, 2, -0.4, 4, -1, 1, 1, '#fff5c8');
+  if (e.team) {
+    silhouette(steel, -5, -2, -10, -10, -1, -5);
+    if (e.boss) silhouette(trim, -5, -6, -6, -13, 0, -8, 5, -14, 4, -5);
+  }
+  g.restore();
+  ribbon(
+    g,
+    [
+      [shoulder + 5, neck - 1],
+      [shoulder, neck],
+      [shoulder - 7, neck - 2],
+      [shoulder - 14, neck - 4 + flutter],
+      [shoulder - trail, neck - 2 - flutter],
+      [shoulder - trail - 7, neck - 6],
+    ],
+    (t) => 4 * (1 - t) + 0.25,
+    accent,
+  );
+  const drawBack = Math.sin(wind * Math.PI * 0.7);
+  let handX =
+      shoulder +
+      (guard
+        ? 11 - 3 * braced
+        : windup
+          ? 7 - 11 * drawBack
+          : thrust
+            ? 3 + reach * 12 - kick * 5
+            : 6 + reach * 9),
+    handY =
+      neck + (guard ? 6 - braced * 3 : windup ? 6 - 15 * drawBack : thrust ? 6 : 8 - reach * 6 + cut * 2);
+  if (guard) {
+    limb(g, shoulder - 3, neck + 2, shoulder, neck + 11, 4.8, 4, ink);
+    limb(g, shoulder, neck + 11, handX - 1, handY + 4, 4, 3, shade);
+  }
+  if (e.mode === 'rising') {
+    const u = clock / n,
+      k = clamp((u - 0.36) / 0.38, 0, 1);
+    if (a === 15) {
+      handX = lerp(shoulder + 2, handX, k);
+      handY = lerp(neck - 20, handY, k);
+    } else {
+      handX = lerp(shoulder + 14, handX, k);
+      handY = lerp(neck + 3, handY, k);
+    }
+  }
+  const elbowX = handX - 8,
+    elbowY = handY + 3;
+  limb(g, shoulder, neck, elbowX, elbowY, 5, 4, ink);
+  limb(g, elbowX, elbowY, handX, handY, 4.3, 3, steel);
+  limb(g, elbowX, elbowY - 1, handX, handY - 1, 1.1, 0.7, rim);
+  blob(g, handX, handY, 2.3, ink);
+  if (e.mode === 'rising' && clock / n < (a === 15 ? 0.55 : 0.4)) {
+    g.restore();
+    return;
+  }
+  const up = a === 71 || a === 6 || a === 55 || a % 2 === 0;
+  let angle = windup
+    ? -0.48 - 1.78 * drawBack
+    : thrust
+      ? -0.035 - kick * 0.18
+      : guard
+        ? -1.34 - braced * 0.28
+        : spin
+          ? phase * 3
+          : attack
+            ? (up ? -1 : 1) * cut * 1.28 - 0.19
+            : running || dash
+              ? -2.92
+              : -0.52;
+  if (attack && !spin && !thrust && !windup && i > times.at(-1)) {
+    const back = clamp((clock - times.at(-1) - 0.6) / Math.max(1, n - times.at(-1) - 0.6), 0, 1);
+    angle = lerp(angle, -0.52, back * back * (3 - 2 * back));
+  }
+  if (!clean && !windup && !thrust && attack && (hits.length || spin || Math.abs(elapsed) < 2)) {
+    g.save();
+    g.translate(shoulder, neck + 5);
+    g.rotate(angle);
+    g.scale(1, up ? -1 : 1);
+    const sweep = spin ? 4.8 : 1.72;
+    for (const [rad, col, w] of [
+      [34, accent + '55', 10],
+      [37, accent, 3.1],
+      [38, trim, 1.2],
+    ]) {
+      const points = Array.from({ length: 19 }, (_, j) => {
+        const t = j / 18,
+          u = -sweep * (1 - t) + 0.18;
+        return [Math.cos(u) * rad, Math.sin(u) * rad * 0.8];
+      });
+      ribbon(g, points, (t) => w * Math.sin(t * Math.PI) ** 0.7, col);
+    }
+    g.restore();
+  }
+  g.save();
+  g.translate(handX, handY);
+  g.rotate(angle);
+  const type = e.wp % 6,
+    length = 21 + Math.floor(e.wp / 6) * 0.95,
+    width = 1.3 + type * 0.41;
+  if (!clean) {
+    g.shadowColor = accent;
+    g.shadowBlur = 7;
+  }
+  limb(g, -5, 0, 4, 0, 1.8, 1.4, ink);
+  limb(g, 3, -3, 3, 3, 1.3, 1.1, trim);
+  silhouette(accent, 4, -width, length - 6, -width, length, -3 - type * 0.4, length - 4, 1, 4, width);
+  silhouette(
+    '#effdff',
+    4,
+    -width + 0.25,
+    length - 5,
+    -width + 0.2,
+    length,
+    -3 - type * 0.4,
+    length - 5,
+    -0.4,
+    4,
+    0,
+  );
+  if (type > 2) silhouette(trim, 6, 1, length - 6, 1, length - 9, width + 2, 9, width);
+  g.restore();
+  g.restore();
+}
+
+// src/06_controls.js
+const K = {},
+  buf = {};
+const MAP = {
+  Minus: 'zoomOut',
+  Equal: 'zoomIn',
+  NumpadSubtract: 'zoomOut',
+  NumpadAdd: 'zoomIn',
+  KeyQ: 'weapon',
+  KeyM: 'mute',
+  KeyV: 'solo',
+  KeyZ: 'freeze',
+  KeyX: 'step',
+  KeyT: 'practice',
+  KeyR: 'reset',
+  KeyA: 'l',
+  ArrowLeft: 'l',
+  KeyD: 'r',
+  ArrowRight: 'r',
+  KeyW: 'u',
+  ArrowUp: 'u',
+  Space: 'u',
+  KeyJ: 'a',
+  KeyK: 'h',
+  KeyL: 'd',
+  ShiftLeft: 'd',
+  ShiftRight: 'd',
+  KeyF: 'f',
+  KeyB: 'b',
+  KeyS: 'g',
+  ArrowDown: 'g',
+  Escape: 'p',
+  KeyP: 'p',
+  Enter: 'ok',
+  Digit1: '1',
+  Digit2: '2',
+  Digit3: '3',
+  Digit4: '4',
+  Digit5: '5',
+  Digit6: '6',
+  Digit7: '7',
+  Digit8: '8',
+  Digit9: '9',
+  Numpad9: '9',
+  KeyG: 'pair',
+  KeyH: 'spar',
+  Numpad1: '1',
+  Numpad2: '2',
+  Numpad3: '3',
+};
+
+const fingers = new Map(),
+  pressed = {},
+  virtual = [
+    ['l', '◀', 130, 590, 47],
+    ['r', '▶', 290, 590, 47],
+    ['u', '▲', 210, 519, 45],
+    ['g', '▼', 210, 658, 45],
+    ['a', '斩', 1120, 600, 85],
+    ['h', '防', 1180, 430, 54],
+    ['d', '冲', 956, 592, 52],
+  ];
+function clearButtons() {
+  fingers.clear();
+  for (const k in K) K[k] = false;
+  for (const k in pressed) delete pressed[k];
+  for (const k in buf) delete buf[k];
+}
+function press(k) {
+  if (!k) return;
+  buf[k] = true;
+  if (k === 'a' && dbS)
+    dbS.intent = { down: K.g, up: K.u, dir: direction(), guard: K.h, counter: dbS.pl.reply > 0 };
+}
+function inp(k) {
+  let b = buf[k];
+  buf[k] = false;
+  return !!b;
+}
+function direction() {
+  return +!!K.r - +!!K.l;
+}
+function refresh(k) {
+  const v = Object.values(pressed).includes(k) || Array.from(fingers.values()).includes(k);
+  if (v && !K[k]) press(k);
+  K[k] = v;
+}
+addEventListener('keydown', (e) => {
+  const k = MAP[e.code];
+  if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  audioInit();
+  pressed[e.code] = k;
+  refresh(k);
+});
+addEventListener('keyup', (e) => {
+  const k = MAP[e.code];
+  if (k) {
+    delete pressed[e.code];
+    refresh(k);
+  }
+});
+addEventListener('blur', () => {
+  clearButtons();
+  if (dbS?.sub === 'play' && dbS.started) dbS.sub = 'pause';
+});
+function coords(e) {
+  const a = cv.getBoundingClientRect();
+  return [((e.clientX - a.left) * W) / a.width, ((e.clientY - a.top) * H) / a.height];
+}
+function touchKey(x, y) {
+  return virtual.find(([k, n, a, b, r]) => Math.hypot(x - a, y - b) < r + 11)?.[0];
+}
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audioInit();
+  const [x, y] = coords(e),
+    S = dbS;
+  if (e.pointerType === 'touch') S.mobile = true;
+  if (S.sub !== 'play') {
+    if (S.sub === 'pause') {
+      const z = zoomButtons.find(([left]) => x >= left && x <= left + 48 && y >= 122 && y <= 167);
+      if (z) {
+        setZoom(z[1]);
+        return;
+      }
+      if (audioClick(x, y, e.pointerId)) return;
+      const j = menuButtons().find(([k, a, w]) => x >= a && x <= a + w && y >= 524 && y <= 588);
+      if (j) press(j[0]);
+    } else press('ok');
+    return;
+  }
+  const q = quickButton(x, y);
+  if (q) {
+    press(q);
+    return;
+  }
+  const k = (S.mobile && touchKey(x, y)) || (e.button === 2 ? 'h' : 'a');
+  cv.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, k);
+  refresh(k);
+});
+cv.addEventListener('pointermove', (e) => {
+  if (audioDrag?.id === e.pointerId && dbS.sub === 'pause') {
+    setSlider(coords(e)[0]);
+    return;
+  }
+  const a = fingers.get(e.pointerId);
+  if (!a || !dbS.mobile || !['r', 'l', 'u', 'g'].includes(a)) return;
+  const b = touchKey(...coords(e));
+  if (b && a !== b) {
+    fingers.set(e.pointerId, b);
+    refresh(a);
+    refresh(b);
+  }
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  cv.addEventListener(ev, (e) => {
+    if (audioDrag?.id === e.pointerId) {
+      audioDrag = null;
+      mix();
+      dbSfx('ui');
+      return;
+    }
+    const k = fingers.get(e.pointerId);
+    fingers.delete(e.pointerId);
+    if (k) refresh(k);
+  });
+let savedGame = null,
+  weapon = 15;
+function dbHandle() {
+  const S = dbS;
+  if (inp('zoomOut')) setZoom(-1);
+  if (inp('zoomIn')) setZoom(1);
+  if (inp('mute')) {
+    volume.off = !volume.off;
+    mix();
+    dbSfx('ui');
+  }
+  if (inp('weapon')) {
+    weapon = (weapon + 1) % 42;
+    S.pl.wp = weapon;
+    S.moveName = '武器  ' + (weapon + 1) + ' / 42';
+    S.moveT = 0.9;
+    dbSfx('ui');
+  }
+  if (inp('practice')) {
+    dbSfx('ui');
+    if (S.practice) {
+      dbS = savedGame;
+      dbS.pl.wp = weapon;
+      dbS.mobile = S.mobile;
+      if (dbS.sub === 'pause') dbS.sub = 'play';
+      savedGame = null;
+    } else {
+      savedGame = S;
+      dbStart(true);
+    }
+    clearButtons();
+    return;
+  }
+  if (inp('p') || inp('ok')) {
+    dbSfx('ui');
+    if (S.sub === 'win' || S.sub === 'over') dbStart(S.practice);
+    else if (S.sub === 'pause' || S.sub === 'play') S.sub = S.sub === 'play' ? 'pause' : 'play';
+    clearButtons();
+    return;
+  }
+  if (inp('reset') && (S.practice || S.sub !== 'play')) {
+    dbStart(S.practice);
+    return;
+  }
+  if (S.sub !== 'play') {
+    clearButtons();
+    return;
+  }
+  if (S.practice) {
+    if (inp('b')) {
+      if (S.drill && S.drill.results.length < 5) dbStart(true);
+      else startDefense();
+      return;
+    }
+    if (inp('f') && !S.drill) S.half = !S.half;
+    if (inp('freeze') && !S.drill) S.freeze = !S.freeze;
+    if (inp('step') && !S.drill) {
+      S.freeze = true;
+      S.steps = 1;
+    }
+    if (inp('solo') && !S.drill) S.solo = !S.solo;
+    if (inp('pair')) {
+      dbStart(true, 0, !S.pair);
+      return;
+    }
+    if (inp('spar')) {
+      dbStart(true, 0, false, !S.spar);
+      return;
+    }
+    for (let n = 1; n <= 9; n++)
+      if (inp(String(n))) {
+        dbSfx('ui');
+        dbStart(true, n);
+        return;
+      }
+  }
+  let dash = inp('d'),
+    tapDir = 0;
+  for (const k of ['l', 'r'])
+    if (inp(k)) {
+      if (S.t - S.tap[k] < 0.21) {
+        dash = true;
+        tapDir = k === 'l' ? -1 : 1;
+        S.tap[k] = -5;
+      } else S.tap[k] = S.t;
+      S.turn = k === 'l' ? -1 : 1;
+      S.started = true;
+    }
+  if (dash) {
+    S.dash = 0.22;
+    S.dashDir = direction() || tapDir || S.pl.f;
+  }
+  if (inp('h')) {
+    if (S.pl.rearm <= 0 && S.pl.mode !== 'guard' && !air(S.pl)) {
+      S.pl.guardWindow = 0.125;
+      S.pl.rearm = 0.32;
+    }
+    S.pl.guardTap = 0.135;
+    S.started = true;
+    S.demo = 0;
+    if (S.pl.reply <= 0) {
+      S.press = 0;
+      S.intent = null;
+    }
+  }
+  if (inp('u')) S.jump = 0.17;
+  if (inp('a') && (!K.h || S.pl.reply > 0)) S.press = 0.32;
+  if (inp('g')) S.down = 0.18;
+  if (S.press || S.jump || S.down || S.dash || K.h || direction()) {
+    S.started = true;
+    S.demo = 0;
+  }
+}
+
+// src/07_hud.js
+function uiText(s, x, y, size, c = '#e6f8f4', align = 'left', face = 'Microsoft YaHei') {
+  g.textAlign = align;
+  g.font = 'bold ' + size + 'px ' + face + ',sans-serif';
+  g.fillStyle = c;
+  g.fillText(s, x, y);
+}
+function panel(x, y, w, h, c, stroke) {
+  g.beginPath();
+  g.moveTo(x + 7, y);
+  g.lineTo(x + w, y);
+  g.lineTo(x + w, y + h - 7);
+  g.lineTo(x + w - 7, y + h);
+  g.lineTo(x, y + h);
+  g.lineTo(x, y + 7);
+  g.closePath();
+  g.fillStyle = c;
+  g.fill();
+  if (stroke) {
+    g.lineWidth = 1;
+    g.strokeStyle = stroke;
+    g.stroke();
+  }
+}
+function dbDrawHUD() {
+  const S = dbS,
+    p = S.pl;
+  g.save();
+  const shade = g.createLinearGradient(0, 0, 0, 145);
+  shade.addColorStop(0, '#020917ef');
+  shade.addColorStop(1, '#02091700');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, W, 145);
+  uiText('暗 刃', 36, 47, 27, '#fff1cd', 'left', 'KaiTi');
+  uiText('HP  ' + p.hp + ' / ' + p.maxHp, 131, 44, 16);
+  uiText('气力   ' + Math.floor(p.qi), 470, 44, 16, '#ffcd80', 'right');
+  panel(35, 59, 434, 14, '#381c34');
+  if (p.hp > 0) panel(35, 59, Math.max(8, (434 * p.hp) / p.maxHp), 14, '#f44857');
+  g.fillStyle = '#312438';
+  g.fillRect(35, 80, 434, 5);
+  g.fillStyle = '#ffc47d';
+  g.fillRect(35, 80, (434 * p.qi) / 100, 5);
+  for (let i = 0; i < 3; i++) {
+    const x = 45 + i * 34,
+      fill = clamp(S.orb - i, 0, 1);
+    blob(g, x, 108, 11, '#70d3e2');
+    blob(g, x, 108, 10, '#082138');
+    if (fill) {
+      g.save();
+      g.shadowBlur = 10;
+      g.shadowColor = '#5aeaff';
+      blob(g, x, 108, 9 * fill, '#54dcff');
+      blob(g, x - 3, 105, 2 * fill, 'white');
+      g.restore();
+    }
+  }
+  uiText(S.orb >= 3 ? '蚀月就绪' : '月珠', 138, 114, 16, '#93d6e1');
+  uiText(
+    S.drill ? '五 击 试 炼' : S.practice ? '试 招 场' : '月 下 墓 园',
+    640,
+    43,
+    23,
+    '#fff5ce',
+    'center',
+  );
+  uiText(
+    S.drill
+      ? '完成 ' + S.drill.results.length + ' / 5 击    ·    ' + S.drill.points + ' / 10 分'
+      : S.practice
+        ? S.freeze
+          ? '定格   /   A' + p.a + '   F' + p.i
+          : S.half
+            ? '0.4 ×    慢放'
+            : '1.0 ×    常速'
+        : S.bossSignal > 0
+          ? '守 墓 人   ·   现 身'
+          : '第 ' + (S.wave + 1) + ' / 3 波   ·   斩敌 ' + S.kills + ' / 12',
+    640,
+    72,
+    16,
+    '#a6e5e1',
+    'center',
+  );
+  uiText(
+    String(Math.floor(S.time / 60)).padStart(2, '0') +
+      ':' +
+      String(Math.floor(S.time) % 60).padStart(2, '0'),
+    906,
+    53,
+    25,
+    '#e1f8f4',
+    'right',
+  );
+  if (volume.off) uiText('已静音', 807, 50, 16, '#ffcf97', 'right');
+  if (S.combo) {
+    const x = 37;
+    g.save();
+    g.shadowBlur = 6;
+    g.shadowColor = '#052130';
+    uiText(S.combo, x, 203, 55, '#fff6d6');
+    uiText('连 击', x + g.measureText(String(S.combo)).width + 10, 201, 20, '#f6de9d');
+    g.fillStyle = '#102737';
+    g.fillRect(x, 217, 136, 3);
+    g.fillStyle = '#ff5367';
+    g.fillRect(x, 217, 136 * clamp(S.comboT / 2.4, 0, 1), 3);
+    g.restore();
+  }
+  if (S.moveT > 0) {
+    g.globalAlpha = clamp(S.moveT * 4, 0, 1);
+    g.shadowColor = '#010613';
+    g.shadowBlur = 5;
+    uiText(S.moveName, W - 40, S.practice ? 222 : 161, 32, '#ffecbf', 'right', 'KaiTi');
+  }
+  g.restore();
+}
+const drills = ['五连', '挑空', '空连', '蚀月', '夹斩', '旋风', '岚蹴', '扬砂'];
+function drillButtons(S) {
+  const btn = [
+    ['practice', S.practice ? 'T  返回' : 'T  试招', 944, 22, 133, 49],
+    ['p', 'Ⅱ  暂停', 1091, 22, 153, 49],
+  ];
+  if (S.practice) {
+    btn.push([
+      'b',
+      S.drill ? (S.drill.results.length === 5 ? 'B  再战' : 'B  退出') : 'B  试炼',
+      787,
+      82,
+      137,
+      44,
+    ]);
+    if (S.drill) {
+      btn.push(['reset', 'R  自由练习', 944, 82, 166, 44]);
+      return btn;
+    }
+    btn.push(
+      ['freeze', S.freeze ? 'Z  播放' : 'Z  定格', 944, 82, 133, 44],
+      ['step', 'X  逐帧', 1091, 82, 153, 44],
+    );
+    btn.push(['9', '9  伤攻击', 1109, 137, 135, 44]);
+    btn.push(['solo', S.solo ? 'V  看实战' : 'V  看身法', 944, 137, 153, 44]);
+    const start = S.mobile ? 370 : 132,
+      w = S.mobile ? 122 : 128;
+    for (let i = 0; i < 8; i++)
+      btn.push([
+        String(i + 1),
+        i + 1 + '  ' + drills[i],
+        start + (i % (S.mobile ? 4 : 8)) * w,
+        S.mobile ? 536 + Math.floor(i / 4) * 56 : 549,
+        w - 8,
+        45,
+      ]);
+    for (let i = 0; i < 4; i++)
+      btn.push([
+        ['reset', 'f', 'pair', 'spar'][i],
+        ['R  复位', S.half ? 'F  常速' : 'F  慢放', S.pair ? 'G  单人' : 'G  夹击', 'H  陪练'][i],
+        (S.mobile ? 370 : 324) + i * (S.mobile ? 122 : 157),
+        S.mobile ? 652 : 618,
+        S.mobile ? 114 : 149,
+        45,
+      ]);
+  }
+  return btn;
+}
+function quickButton(x, y) {
+  if (!dbS || dbS.sub !== 'play') return;
+  return drillButtons(dbS).find(([k, n, a, b, w, h]) => x >= a && x <= a + w && y >= b && y <= b + h)?.[0];
+}
+
+// src/08_fight.js
+// 所有物理位置和攻击点均以原始像素为单位。只在绘制时放大。
+// 关卡边界恒定，镜头只负责把世界坐标映射到屏幕。
+const baseScale = 3.55,
+  edge = DLEN / baseScale - 25;
+const zoomLevels = [70, 80, 90, 100];
+let zoomPercent = 80;
+try {
+  const saved = Number(localStorage.getItem('darkblade.camera.v1'));
+  if (zoomLevels.includes(saved)) zoomPercent = saved;
+} catch {}
+let zoom = zoomPercent / 100,
+  scale = baseScale * zoom;
+function setZoom(delta) {
+  const old = scale;
+  zoomPercent = zoomLevels[clamp(zoomLevels.indexOf(zoomPercent) + delta, 0, zoomLevels.length - 1)];
+  zoom = zoomPercent / 100;
+  scale = baseScale * zoom;
+  for (const scene of [dbS, savedGame]) {
+    if (!scene) continue;
+    // 保持角色在屏幕上的位置，切换试招场后也沿用新视野。
+    scene.camX = clamp(scene.camX + scene.pl.x * (scale - old), 0, DLEN * zoom - W);
+  }
+  try {
+    localStorage.setItem('darkblade.camera.v1', String(zoomPercent));
+  } catch {}
+}
+const entry = [],
+  damage = {},
+  lengths = { 5: 5, 6: 6, 7: 9, 8: 6, 10: 5, 11: 4 };
+for (const [a, v] of Object.entries(db.skills)) entry[v.id] = +a;
+for (const row of db.damage) damage[row[0]] = row;
+const follow = {
+  35: 36,
+  36: 37,
+  37: 38,
+  38: 39,
+  40: 41,
+  42: 43,
+  44: 45,
+  50: 51,
+  59: 60,
+  62: 63,
+  64: 65,
+  66: 67,
+  68: 69,
+  69: 70,
+  76: 77,
+  90: 91,
+  93: 94,
+  95: 96,
+  98: 99,
+  123: 78,
+  89: 66,
+};
+for (let a = 78; a < 89; a++) follow[a] = a + 1;
+const actionNames = [
+  '前后夹斩',
+  '空中刺突',
+  '后方刺突',
+  '突进斩',
+  '突进刺突',
+  '前方刺突',
+  '空中连续斩',
+  '空中蹴落',
+  '全垒打斩',
+  '下段回旋斩',
+  '前进斩',
+  '瞬移连斩',
+  '受身',
+  '踏倒',
+  '降下蹴',
+  '岚蹴',
+  '扬砂',
+  '后空翻斩',
+  '半月斩',
+  '踏刺',
+  '追突斩',
+  '急速落下',
+  '回旋斩',
+  '后方斩',
+  '瞬间斩',
+  '空中回旋',
+  '蹴击连斩',
+  '三连刺突',
+  '蹴击强斩',
+  '蚀月',
+  '腹部贯通',
+  '土龙斩',
+  '连续斩',
+  '伤攻击',
+  '翻转攻击',
+  '空中后击',
+  '空中旋风',
+  '回气',
+  '起身蹴',
+  '连续空中斩',
+  '怒气爆发',
+];
+function moveName(a) {
+  return (
+    actionNames[db.skills[a]?.id] ||
+    {
+      0: '待机',
+      1: '奔跑',
+      2: '起跳',
+      3: '落下',
+      4: '落地',
+      13: '冲刺',
+      14: '空中冲刺',
+      19: '受击',
+      24: '倒地',
+      25: '倒地',
+      26: '起身',
+      28: '眩晕',
+      29: '格挡',
+      32: '防御',
+      120: '回气',
+      121: '收势',
+    }[a] ||
+    (a <= 9 ? '地面斩 · ' + (a - 4) : a <= 12 ? '空中斩 · ' + (a - 9) : db.names[a] || '')
+  );
+}
+
+function actor(x, team = 0, boss = false) {
+  const hp = !team ? 1000 : boss ? 1850 : team === 2 ? 580 : 320;
+  return {
+    team,
+    x,
+    y: 0,
+    f: team ? -1 : 1,
+    boss,
+    sc: boss ? 1.32 : team === 2 ? 1.13 : 1,
+    wp: team ? (boss ? 18 : team === 2 ? 9 : 23) : weapon,
+    hp,
+    maxHp: hp,
+    qi: 100,
+    a: 0,
+    i: 0,
+    time: 0,
+    mode: 'free',
+    vx: 0,
+    vy: 0,
+    guardTap: 0,
+    guardLock: 0,
+    dizzy: 0,
+    bleed: 0,
+    bleedTick: 0,
+    slow: 0,
+    pin: null,
+    woundInput: false,
+    recoil: 0,
+    reply: 0,
+    stun: 0,
+    flash: 0,
+    inv: 0,
+    cool: 0,
+    cd: 0,
+    dead: false,
+    age: 0,
+    hits: new Set(),
+    swing: false,
+    airUsed: false,
+    plan: 0,
+    wind: 0,
+    windFrames: 0,
+    rootPaid: 0,
+    stride: 0,
+    guardWindow: 0,
+    rearm: 0,
+    perfect: 0,
+    facing: team ? -1 : 1,
+    pivot: 0,
+    settle: 0,
+    ult: false,
+  };
+}
+function dbStart(practice = false, demo = 0, pair = false, spar = false) {
+  const old = dbS;
+  clearButtons();
+  dbBG ??= dbMkBg();
+  const p = actor(practice ? 442 : bridgeX(15));
+  const S = (dbS = {
+    pl: p,
+    ens: [],
+    sub: 'play',
+    practice,
+    demo,
+    pair: pair || [5, 6, 7].includes(demo),
+    spar: spar || demo === 8,
+    started: practice,
+    drill: null,
+    parries: 0,
+    half: practice && old?.practice && old.half,
+    solo: practice && old?.practice && old.solo,
+    freeze: false,
+    steps: 0,
+    t: 0,
+    time: 0,
+    tap: { l: -4, r: -4 },
+    dash: 0,
+    down: 0,
+    jump: 0,
+    press: 0,
+    wave: 0,
+    reserves: [],
+    nextEntry: 0,
+    issued: 0,
+    gateHistory: [],
+    bossSignal: 0,
+    kills: 0,
+    best: 0,
+    combo: 0,
+    comboT: 0,
+    orb: practice ? 3 : 1,
+    shake: 0,
+    stop: 0,
+    moveT: 0,
+    camX: practice ? p.x * scale - 558 : 0,
+    wait: 0,
+    mobile: old?.mobile ?? matchMedia('(pointer:coarse)').matches,
+    fx: [],
+    ghosts: [],
+    labels: [],
+    history: [],
+    record: [],
+    turn: 1,
+    auto: 0,
+  });
+  if (!practice) {
+    wave(0);
+    return;
+  }
+  const e = actor(p.x + ([2].includes(demo) ? 72 : demo === 8 ? 49 : 40), 1);
+  S.ens.push(e);
+  if (S.pair) {
+    const b = actor(p.x - 40, 2);
+    b.f = 1;
+    S.ens.push(b);
+  }
+  for (const q of S.ens) {
+    q.hp = q.maxHp = 9999;
+    q.cd = 0.35;
+  }
+  if (demo === 3) {
+    e.y = -45;
+    e.stun = 1.1;
+    setClip(e, 20, 'hurt');
+  }
+  if (demo === 6)
+    for (const q of S.ens) {
+      q.y = -37;
+      q.stun = 1.5;
+      setClip(q, 20, 'hurt');
+    }
+}
+// 第一关的 20 像素地图格投影到石桥。两个原有出生点在第 4、33 列。
+// 其余墓位用于当前三波战斗的近身增援，坐标与镜头比例无关。
+const bridgeX = (column) => 42 + (column + 0.5) * 10;
+const burialSites = [
+  45,
+  bridgeX(4),
+  132,
+  178,
+  224,
+  bridgeX(23),
+  326,
+  bridgeX(33),
+  430,
+  482,
+  535,
+  584,
+  636,
+  686,
+  742,
+  795,
+  850,
+  903,
+];
+const patrols = [
+  [1, 1, 1],
+  [2, 1, 1, 1],
+  [1, 2, 1, 2, 3],
+];
+const isEntering = (e) => e.mode === 'buried' || e.mode === 'rising' || e.mode === 'stepOut';
+function wave(n) {
+  const S = dbS;
+  S.wave = n;
+  S.wait = 0;
+  S.nextEntry = 0;
+  S.reserves = patrols[n].slice();
+  S.pl.hp = Math.min(S.pl.maxHp, S.pl.hp + 240);
+  S.pl.qi = 100;
+  queueEntry(S, 0);
+}
+function chooseSite(S, boss) {
+  const p = S.pl;
+  const clear = (x) =>
+    Math.abs(x - p.x) >= 60 && !S.ens.some((q) => Math.abs(q.x - x) < (q.boss || boss ? 53 : 37));
+  if (!S.wave) {
+    const fixed = [bridgeX(23), bridgeX(4), bridgeX(33)][S.issued];
+    if (clear(fixed)) return fixed;
+  }
+  // 补位优先选在玩家两侧 60～160 单位，按附近守卫数交替包夹。
+  const group = burialSites.filter((x) => clear(x) && Math.abs(x - p.x) <= 160);
+  if (!group.length) return null;
+  const guards = S.ens.filter((q) => !q.dead);
+  const left = guards.filter((q) => q.x < p.x).length;
+  const side = left * 2 === guards.length ? (S.issued % 2 ? -1 : 1) : left * 2 < guards.length ? -1 : 1;
+  const score = (x) => {
+    const d = Math.abs(x - p.x);
+    return (
+      Math.abs(d - (boss ? 139 : 108)) +
+      (Math.sign(x - p.x) === side ? 0 : 80) +
+      (S.gateHistory.includes(x) ? 55 : 0)
+    );
+  };
+  return group.sort((a, b) => score(a) - score(b))[0];
+}
+function queueEntry(S, dt) {
+  if (S.practice || !S.reserves.length) return;
+  const boss = S.reserves[0] === 3;
+  // 算上尚未出土的守卫，防止等待队列重复占用位置。
+  const count = S.ens.filter((q) => !q.dead).length;
+  if (count >= 3 || (boss && (S.kills !== 11 || S.ens.length > 0 || S.pl.ult))) return;
+  S.nextEntry = Math.max(0, S.nextEntry - dt);
+  if (S.nextEntry > 0) return;
+  const x = chooseSite(S, boss);
+  if (x === null) return; // 边角没有安全落点时，等守卫移开后重试
+  const team = S.reserves.shift();
+  const e = actor(x, boss ? 2 : team, boss);
+  e.f = e.facing = Math.sign(S.pl.x - x) || -1;
+  e.origin = x;
+  e.spawnNo = ++S.issued;
+  e.arrival = boss ? 16 : e.spawnNo % 2 ? 15 : 16;
+  e.mode = 'buried';
+  e.delay = boss ? 0.87 : 0.26;
+  e.prep = e.delay;
+  e.riseSeconds = boss ? 1.38 : e.arrival === 15 ? 0.76 : 0.91;
+  S.ens.push(e);
+  S.gateHistory = [x, ...S.gateHistory.slice(0, 2)];
+  S.nextEntry = S.wave === 0 ? 0.48 : 0.69;
+  if (boss) {
+    S.bossSignal = 2.3;
+    dbSfx('boss', e);
+  }
+}
+function advanceEntry(e, dt) {
+  const S = dbS;
+  if (e.mode === 'stepOut') {
+    e.delay -= dt;
+    e.stride = -e.f * 96;
+    moveX(e, e.stride * dt);
+    nextFrame(e, dt);
+    if (Math.abs(S.pl.x - e.x) >= 29 || e.delay <= 0) finishEntry(e);
+    return;
+  }
+  if (e.mode === 'buried') {
+    e.delay = Math.max(0, e.delay - dt);
+    if (e.delay > 0) return;
+    setClip(e, e.arrival, 'rising');
+    if (S.started) playSample(13, 0.39, 0.77, e);
+    return;
+  }
+  const length = db.cha[e.a].length;
+  e.time += (dt * length) / e.riseSeconds;
+  if (e.time < 1) return;
+  e.time -= 1;
+  if (e.i + 1 < length) {
+    e.i++;
+    if (S.started) soundFrame(e);
+    const bracing = e.a === 15 ? 10 : 9;
+    if (e.i === bracing && e.boss) {
+      S.shake = 5;
+    }
+    return;
+  }
+  // 入场时允许穿过。收势后先重新面向玩家，留出反应时间。
+  e.f = e.facing = Math.sign(S.pl.x - e.x) || e.f;
+  if (Math.abs(S.pl.x - e.x) < 26) {
+    e.delay = 0.32;
+    setClip(e, 1, 'stepOut');
+    return;
+  }
+  finishEntry(e);
+}
+function finishEntry(e) {
+  e.f = e.facing = Math.sign(dbS.pl.x - e.x) || e.f;
+  e.cd = e.boss ? 0.62 : 0.27;
+  e.settle = 0.105;
+  setClip(e, 0);
+}
+const frame = (e) => db.cha[e.a][e.i];
+const air = (e) => e.y < -0.01 || e.vy < 0;
+const living = () => dbS.ens.filter((e) => !e.dead && !isEntering(e));
+function near(p, side = 0) {
+  let best = null;
+  for (const q of living()) {
+    if (side && (q.x - p.x) * p.f * side < 0) continue;
+    if (!best || Math.abs(q.x - p.x) < Math.abs(best.x - p.x)) best = q;
+  }
+  return best;
+}
+function target(p, q) {
+  if (!q) return [0, 0, 0];
+  const d = Math.abs(q.x - p.x),
+    state = q.mode === 'down' ? 4 : air(q) ? (q.vy > 5 ? 5 : 2) : q.dizzy > 0 ? 3 : 1;
+  return [d <= 60 ? 60 : d <= 150 ? 150 : d <= 250 ? 250 : 251, state, q.y - p.y];
+}
+function accept(t, r, i) {
+  const [band, state, dy] = t,
+    lim = r[i + (dy > 0 ? 4 : 3)];
+  return (
+    (r[i] === 251 || r[i] === band) &&
+    (r[i + 1] === 9 || state === r[i + 1]) &&
+    [6, 8].includes(r[i + 2]) &&
+    (lim === 252 || Math.abs(dy) <= lim)
+  );
+}
+function choose(p, src, key) {
+  const front = target(p, near(p, 1)),
+    back = target(p, near(p, -1));
+  for (const r of db.rules) {
+    if (r[1] !== key || r[2] !== src || !entry[r[13]]) continue;
+    if (accept(front, r, 3) && accept(back, r, 8)) return entry[r[13]];
+  }
+}
+function releasePin(p) {
+  if (!p.pin) return;
+  const q = p.pin;
+  p.pin = null;
+  if (q.mode === 'pinned') {
+    q.mode = 'hurt';
+    q.stun = 0.24;
+  }
+}
+function setClip(e, a, mode = 'free') {
+  // 攻击者被打断时立刻解除目标锁定。
+  if (!e.team && e.pin && ![90, 91, 99].includes(a)) releasePin(e);
+  if (mode !== 'guard' && a !== 0) e.perfect = 0;
+  if (e.a === 1 && a === 0) e.settle = 0.095;
+  if (a !== 1) e.stride = 0;
+  if (!e.team && a !== e.a) e.woundInput = false;
+  if (!e.team && mode !== 'guard') {
+    e.guardLock = 0;
+    if (a !== 0) e.reply = 0;
+  }
+
+  if (mode !== 'warn') {
+    e.plan = 0;
+    e.wind = 0;
+  }
+  e.rootPaid = 0;
+  if (e.mode === 'attack' && mode === 'free') e.settle = 0.105;
+  if (e.mode === 'hurt' && mode === 'free') e.settle = 0.105;
+  if (mode !== 'free') e.settle = 0;
+  e.a = a;
+  e.i = 0;
+  e.time = 0;
+  e.mode = mode;
+  soundFrame(e);
+  e.hits.clear();
+  e.swing = false;
+  if (!e.team) {
+    const aLog = dbS.history;
+    aLog.push(a);
+    if (aLog.length > 60) aLog.shift();
+  }
+  if (mode === 'attack' || mode === 'dash') enterFrame(e);
+}
+function pose(e, a) {
+  if (e.a !== a || e.mode !== 'free') setClip(e, a);
+}
+function ghost(p) {
+  const S = dbS;
+  S.ghosts.push({ x: p.x, y: p.y, f: p.f, sc: p.sc, team: p.team, wp: p.wp, a: p.a, i: p.i, life: 0.135 });
+}
+function blink(p, x, y) {
+  ghost(p);
+  p.x = clamp(x, 24, edge);
+  p.y = y;
+  burst(p.x, p.y - 15, '#8aeaff', 7);
+}
+function moveX(e, dx, stopAt = 0) {
+  if (stopAt) {
+    for (const q of e.team ? [dbS.pl] : living()) {
+      const d = (q.x - e.x) * Math.sign(dx);
+      if (d <= 0 || Math.abs(q.y - e.y) > 65) continue;
+      dx = Math.sign(dx) * Math.min(Math.abs(dx), Math.max(0, d - stopAt));
+    }
+  }
+  e.x = clamp(e.x + dx, 24, edge);
+}
+function stepRoot(e, dx) {
+  const gap = [74, 46, 59, 37].includes(e.a) ? 0 : e.a === 47 ? 33 : e.team ? 30 : 27;
+  moveX(e, e.f * dx, dx > 0 ? gap : 0);
+}
+function enterFrame(e) {
+  const S = dbS,
+    { a, i } = e,
+    fr = frame(e),
+    [dx, dy] = fr.delta;
+  // 大步位移已在前一帧逐步完成，帧切换时只结算剩余距离。
+  if (e.ult) ghost(e);
+  else {
+    const rest = dx - e.rootPaid;
+    if (Math.abs(rest) > 12) ghost(e);
+    if (rest) stepRoot(e, rest);
+    if (dy) e.y = clamp(e.y + dy, -100, 0);
+  }
+  e.rootPaid = 0;
+  if (e.mode !== 'attack') return;
+  // 刺入只锁定第一名有效目标，踢击和追击不会误伤路过的敌人。
+  if (a === 90) {
+    if (e.pin && !e.pin.dead && i % 2 === 0) hit(e, e.pin);
+    return;
+  }
+  if (a === 99 || a === 91) {
+    if (i === (a === 91 ? 1 : 0) && e.pin && !e.pin.dead && e.pin.mode === 'pinned') {
+      const victim = e.pin;
+      releasePin(e);
+      hit(e, victim);
+    }
+    return;
+  }
+  if (a === 98 && (e.pin || i > 7)) return;
+  const marks = fr.layers.filter(isHit);
+  if (a === 40 && i === 0) moveX(e, 14 * e.f, 29);
+  if (a === 52 && i === 4) {
+    marks.push([0, 28, -16], [0, 48, -15]);
+    burst(e.x + e.f * 30, -10, '#ffe4a2', 22);
+  }
+  if (!marks.length) {
+    e.swing = false;
+    return;
+  }
+  if (!e.swing || a === 47 || ([90, 95, 97].includes(a) && i % 4 === 0)) {
+    e.hits.clear();
+    e.swing = true;
+    if (!fr.layers.some((t) => t[0] >= 280 && t[0] <= 316)) dbSfx('swing', e);
+  }
+  const candidates = e.team ? [S.pl] : a === 98 ? [near(e, 1)].filter(Boolean) : living();
+  for (const q of candidates) {
+    if (
+      a === 98 &&
+      (air(q) || q.mode === 'down' || q.mode === 'recover' || q.armor || Math.abs(q.x - e.x) > 60)
+    )
+      continue;
+    if (e.hits.has(q) || q.dead) continue;
+    const [rx, ry, w, h] = frame(q).rect;
+    const x = (q.x - e.x) * e.f,
+      y = q.y - e.y;
+    const qx = x + (w ? (rx + w / 2) * q.f * e.f * q.sc : 0),
+      qy = y + (h ? (ry + h / 2) * q.sc : -17);
+    const mx = Math.max(15, w * 0.5 * q.sc) + 5,
+      my = Math.max(16, h * 0.5 * q.sc) + 6;
+    if (!marks.some(([, tx, ty]) => Math.abs(tx * e.sc - qx) <= mx && Math.abs(ty * e.sc - qy) <= my))
+      continue;
+    if (a === 34 && x * (i < 4 ? 1 : -1) < 0) continue;
+    e.hits.add(q);
+    if (q.inv > 0 || q.ult) continue;
+    hit(e, q);
+  }
+}
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(TAU),
+      v = rand(28, 180);
+    dbS.fx.push({
+      x,
+      y,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v - 30,
+      life: rand(0.11, 0.31),
+      color: i % 4 ? color : '#fff3d2',
+    });
+  }
+}
+function label(q, msg, c) {
+  const x = q.x,
+    y = q.y - 47 * q.sc;
+  // 同一目标的连续伤害分行向上滚动。
+  let top = y;
+  for (let i = dbS.labels.length - 1; i >= 0; i--) {
+    const v = dbS.labels[i];
+    if (Math.abs(x - v.x) < 17 && v.y > top - 8) {
+      v.y = top - 8;
+      top = v.y;
+    }
+  }
+  dbS.labels.push({ x, y, msg, c, life: 0.48 });
+}
+function defeat(q, dir) {
+  if (q.dead) return;
+  q.hp = 0;
+  q.dead = true;
+  q.age = 0;
+  q.bleed = q.dizzy = q.stun = 0;
+  dbS.kills++;
+  q.vx = dir * 105;
+  q.vy = -125;
+  setClip(q, 24, 'dead');
+  dbSfx('die', q);
+}
+function updateBleeding(q, dt) {
+  if (!q.team || q.dead || q.bleed <= 0 || q.mode === 'pinned' || (dbS.pl.ult && dbS.pl.focus === q))
+    return;
+  q.bleed = q.bleed <= dt + 1e-7 ? 0 : q.bleed - dt;
+  q.bleedTick -= dt;
+  if (q.bleedTick > 1e-7 && q.bleed > 0) return;
+  q.bleedTick += 0.45;
+  const loss = Math.min(12, q.hp - (dbS.practice ? 1 : 0));
+  if (loss <= 0) return;
+  q.hp -= loss;
+  label(q, '−' + loss, '#ff8991');
+  burst(q.x, q.y - 17, '#ed3857', 4);
+  if (!q.hp) defeat(q, Math.sign(q.x - dbS.pl.x) || 1);
+}
+function hit(e, q) {
+  const S = dbS,
+    p = S.pl,
+    a = e.a,
+    heavy = [91, 9, 12, 51, 57, 67, 71, 89, 94, 99, 117].includes(a);
+  S.stop = e.ult ? 0.022 : heavy ? 0.055 : 0.025;
+  S.shake = heavy ? 6 : 3;
+  if (e.team) {
+    if (p.ult) return;
+    const guarding = p.mode === 'guard' && !air(p) && (e.x - p.x) * p.f >= 0;
+    if (guarding && p.qi >= 6) {
+      const perfect = p.guardWindow > 0;
+      p.guardWindow = 0;
+      p.perfect = 0;
+      S.press = 0;
+      S.intent = null;
+      if (perfect) {
+        S.parries++;
+        p.perfect = 0.42;
+        p.qi = Math.min(100, p.qi + 8);
+      } else p.qi -= 6;
+      scoreDefense(e, perfect ? 'perfect' : 'block');
+      p.reply = 0.58;
+      p.guardLock = 0.105;
+      p.vx = -p.f * (perfect ? 8 : 29);
+      S.stop = perfect ? 0.082 : 0.044;
+      S.shake = 3;
+      burst(p.x + p.f * 15, -21, '#65d8ff', 17);
+      setClip(p, 29, 'guard');
+      // 只中断本次接触的攻击者，背后的攻击仍要判断。
+      e.plan = 0;
+      e.armor = false;
+      e.poise = 0;
+      e.stun = perfect ? 0.68 : 0.37;
+      e.cd = 0.68;
+      e.vx = p.f * (perfect ? 52 : 30);
+      e.recoil = 0.15;
+      setClip(e, 19, 'hurt');
+      S.orb = Math.min(3, S.orb + (perfect ? 0.66 : 0.33));
+      if (perfect) burst(p.x + p.f * 16, -20, '#ffdf80', 15);
+      label(p, perfect ? '精准格挡' : '格挡', perfect ? '#ffe4a1' : '#8eeaff');
+      return;
+    }
+    scoreDefense(e, 'miss');
+    if (guarding) {
+      p.qi = 0;
+      label(p, '破防', '#ff9956');
+    }
+    if (!S.practice) p.hp = Math.max(0, p.hp - (e.boss ? 138 : e.team === 2 ? 100 : 66));
+    p.inv = 0.59;
+    p.stun = guarding ? 0.48 : 0.23;
+    p.vx = e.f * 85;
+    p.guardTap = p.guardWindow = 0;
+    p.recoil = 0.15;
+    S.press = S.down = 0;
+    S.intent = null;
+    p.reply = 0;
+    p.perfect = 0;
+    S.combo = 0;
+    p.flash = 0.12;
+    setClip(p, 19, 'hurt');
+    dbSfx('hurt', p);
+    burst(p.x, p.y - 18, '#ff5458', 17);
+    if (!p.hp) {
+      S.sub = 'over';
+      dbSfx('die');
+    }
+    return;
+  }
+  if (a === 90) {
+    const loss = Math.min(q.hp - 1, Math.round((damage[90]?.[11] || 15) * 0.46));
+    q.hp -= loss;
+    q.flash = 0.085;
+    q.recoil = 0.1;
+    if (loss > 0) label(q, loss, '#ffcb98');
+    S.best = Math.max(S.best, ++S.combo);
+    S.comboT = 2.4;
+    S.record.push([a, e.i, loss]);
+    if (S.record.length > 80) S.record.shift();
+    dbSfx('hit', q);
+    burst(q.x - e.f * 5, q.y - 18, '#f68e56', 6);
+    return;
+  }
+  if (a === 98) {
+    p.pin = q;
+    q.f = -p.f;
+    q.vx = q.vy = q.plan = q.dizzy = 0;
+    q.stun = 1;
+    q.flash = 0.09;
+    q.cd = 0.78;
+    q.recoil = 0.14;
+    setClip(q, 19, 'pinned');
+    if (frame(p).layers.some((t) => t[0] === 281)) {
+      if (AC && !volume.off && volume.fx && !document.hidden) impactBass(false);
+    } else dbSfx('hit', q);
+    burst(q.x - p.f * 7, -19, '#ff465d', 12);
+    S.comboT = 2.4;
+    return;
+  }
+  if (a === 91) q.slow = 2.4;
+  if (a === 99) {
+    q.bleed = 1.8;
+    q.bleedTick = 0.45;
+    q.poise = 0;
+    q.armor = false;
+  }
+  const dmg = Math.round((damage[a]?.[11] ?? 140) * 0.46);
+  const final = e.ult && a === 67;
+  q.hp = Math.max(S.practice || (e.ult && !final) ? 1 : 0, q.hp - dmg);
+  if (S.practice && q.hp === 1) q.hp = q.maxHp;
+  // 守墓人每受到一轮连击会蓄力。挑空、格挡反击和必杀可打断。
+  if (q.boss && q.hp > 0 && !e.ult && !air(q) && ![71, 52, 117, 94, 99, 91].includes(a) && q.dizzy <= 0) {
+    q.poise = (q.poise || 0) + 1;
+    if (q.poise >= 5 || q.armor) {
+      if (!q.armor) {
+        q.f = Math.sign(e.x - q.x) || q.f;
+        q.armor = true;
+        q.stun = 0;
+        q.recoil = 0;
+        q.vx = 0;
+        prepareStrike(q, 42, 0.53);
+      }
+      burst(q.x + q.f * 12, -20, '#ffb351', 11);
+      if (dmg) label(q, dmg, '#ffdd7d');
+      dbSfx('guard');
+      S.best = Math.max(S.best, ++S.combo);
+      S.comboT = 2.4;
+      S.record.push([a, e.i, dmg]);
+      return;
+    }
+  } else if (q.boss) {
+    q.armor = false;
+    q.poise = 0;
+  }
+  q.flash = heavy ? 0.12 : 0.085;
+  q.recoil = heavy ? 0.195 : 0.145;
+  q.plan = 0;
+  q.f = Math.sign(e.x - q.x) || -e.f;
+  q.cd = 0.57;
+  const stagger = a === 52 ? 1.3 : a === 6 || a === 7 || a === 8 ? 0.54 : heavy ? 0.48 : 0.42;
+  q.stun = Math.max(q.stun, stagger);
+  if (a === 52) q.dizzy = 1.3;
+  const launch = a === 71 || a === 117 || a === 94;
+  const smash = [9, 12, 56, 57, 63, 67, 89, 99, 91].includes(a);
+  q.vx =
+    (Math.sign(q.x - e.x) || e.f) * (smash ? (a === 99 ? 220 : 157) : e.ult || launch || a === 97 ? 0 : 43);
+  if (a === 97 && e.y < -5) {
+    q.vy = 0;
+    q.y = e.y;
+    q.stun = 0.34;
+  } else if (launch) q.vy = -265;
+  else if (smash) q.vy = q.y < 0 ? 240 : -113;
+  else if (air(q) && !e.ult) q.vy = -44;
+  if (e.ult) {
+    q.vy = 0;
+    q.vx = 0;
+  }
+  if (q.dizzy > 0 && a !== 52) {
+    q.dizzy = 0;
+    q.stun = stagger;
+  }
+  setClip(q, smash ? 24 : a === 52 ? 28 : launch || air(q) ? 20 : 19, smash ? 'down' : 'hurt');
+  if (smash) {
+    q.dizzy = 0;
+    q.stun = a === 99 ? 0.81 : 0.65;
+  }
+  if (launch) q.dizzy = 0;
+  dbSfx(heavy ? 'hit2' : 'hit', q);
+  burst(q.x - e.f * 8, q.y - 17, heavy ? '#ffba55' : '#ff5446', heavy ? 22 : 13);
+  if (dmg) label(q, dmg, heavy ? '#ffce7e' : '#fff6d8');
+  S.best = Math.max(S.best, ++S.combo);
+  S.comboT = 2.4;
+  if (!e.ult && S.orb < 3) {
+    S.orb = Math.min(3, S.orb + 0.19);
+    if (S.orb === 3) dbSfx('orb');
+  }
+  S.record.push([a, e.i, dmg]);
+  if (S.record.length > 80) S.record.shift();
+  if (!q.hp) defeat(q, e.f);
+}
+function startMove(p, a, link = false) {
+  const S = dbS;
+  if (!link) {
+    const cost = db.skills[a]?.stats[8] || 0;
+    if (p.qi < cost) a = air(p) ? 10 : 5;
+    else p.qi -= cost;
+    S.moveName = moveName(a);
+    S.moveT = a === 98 ? 1.38 : 0.87;
+    if (a === 98) {
+      S.down = 0;
+      S.jump = 0;
+    }
+    if (a === 123) {
+      p.ult = true;
+      p.focus = near(p);
+      p.vy = 0;
+      S.orb = 0;
+    }
+    if ([49, 104].includes(a)) p.f *= -1;
+    if ([10, 55, 97, 74, 56, 104].includes(a) && !link) p.vy = clamp(p.vy, -48, 40);
+    if (a === 55 && near(p, 1)?.y < 0) {
+      p.y = near(p, 1).y;
+      p.vy = 0;
+      ghost(p);
+    }
+    if ([62, 64, 66, 76].includes(a)) p.vy = 250;
+    if ([34, 46, 72, 94].includes(a)) p.vy = 0;
+  }
+  const q = p.ult ? p.focus : near(p);
+  if (p.ult && q && !q.dead) {
+    S.moveT = 0.75;
+    if (a >= 78 && a <= 89) {
+      q.x = clamp(q.x, 62, edge - 45);
+      const h = a === 78 ? 0 : -Math.min(65, 25 + 6 * (a - 79));
+      q.y = h;
+      q.vy = 0;
+      q.vx = 0;
+      q.stun = 0.55;
+      if (a !== 78) setClip(q, 20, 'hurt');
+      if (a > 78 && a % 2 === 0) p.f *= -1;
+      blink(p, q.x - 32 * p.f, h);
+      p.vy = 0;
+    }
+    if (a === 66) {
+      p.vy = 310;
+      q.vy = 310;
+    }
+    if (a === 67) {
+      p.y = q.y = 0;
+      q.vy = p.vy = 0;
+    }
+  } else if (q) {
+    if ([68, 69, 70, 73, 94, 100].includes(a)) {
+      if (a === 69) p.f *= -1;
+      blink(p, q.x - p.f * (a === 94 ? 4 : 32), a === 73 ? q.y : p.y);
+    }
+  }
+  if ([63, 65, 67, 39].includes(a)) {
+    p.y = 0;
+    p.vy = 0;
+  }
+  setClip(p, a, 'attack');
+}
+function attack(p, want = {}) {
+  const S = dbS,
+    front = near(p, 1),
+    back = near(p, -1),
+    close = (q) => q && Math.abs(q.x - p.x) <= 60;
+  let a;
+
+  if (want.counter && p.perfect > 0 && want.dir === p.f && p.qi >= (db.skills[40]?.stats[8] || 0)) a = 40;
+  else if (want.down && S.orb >= 3 && p.qi >= 16 && near(p) && Math.abs(near(p).x - p.x) <= 250 && !air(p))
+    a = 123;
+  else if (want.counter && p.reply > 0 && p.qi >= (db.skills[52]?.stats[8] || 0)) {
+    a = 52;
+    p.reply = 0;
+  } else if (p.mode === 'dash') a = air(p) ? 74 : choose(p, 13, -5) || 71;
+  else if (air(p)) {
+    if (want.down) a = choose(p, 3, -2) || 66;
+    else if (close(front) && close(back)) a = 97;
+    else a = choose(p, 3, -5) || 10;
+  } else if (want.down) a = 58;
+  else if (front?.dizzy > 0 && close(front)) a = 57;
+  else if (front && air(front) && close(front)) a = 55;
+  else a = choose(p, 0, -5) || 5;
+  if (want.dir === p.f && air(p) && close(front) && !air(front) && !close(back) && !want.down) a = 74;
+  if (a === 5 && !front && back && !want.dir) p.f *= -1;
+  startMove(p, a);
+}
+function endMove(e) {
+  const S = dbS,
+    a = e.a;
+  if (e.team) {
+    scoreDefense(e, 'miss');
+    e.armor = false;
+    e.poise = 0;
+    setClip(e, 0);
+    e.cd = e.boss ? 0.54 : 1.15;
+    return;
+  }
+  if (follow[a] && (a !== 98 || e.pin)) {
+    startMove(e, follow[a], true);
+    return;
+  }
+  if (e.ult) {
+    e.ult = false;
+    e.focus = null;
+    S.shake = 9;
+  }
+  if ([34, 46, 72].includes(a)) {
+    e.y = 0;
+    e.vy = 0;
+  }
+  if ([12, 55, 97, 74, 94, 56, 104, 10, 11].includes(a) && e.y < 0) e.vy = Math.max(34, e.vy);
+  e.cool = [9, 12, 97, 67].includes(a) ? 0.16 : 0.07;
+  if (S.demo) {
+    S.demo = 0;
+    S.auto = 0;
+  }
+  setClip(e, air(e) ? 3 : 0);
+}
+function nextFrame(e, dt) {
+  const a = e.a,
+    mode = e.mode,
+    clip = db.cha[a];
+  let fps =
+    mode === 'attack'
+      ? e.team
+        ? 15
+        : e.ult
+          ? 24
+          : 21
+      : mode === 'dash'
+        ? 30
+        : a === 0
+          ? 11
+          : a === 1
+            ? e.team
+              ? 12
+              : 19
+            : 18;
+  if (mode === 'warn') return; // 蓄力只由准备时间推进，绝不提前读到命中帧。
+  if (a === 1) fps *= clamp(Math.abs(e.stride) / (e.team ? 51 : 124), 0.42, e.team ? 1.6 : 1.2);
+  e.time += dt * fps;
+  const dx = clip[e.i + 1]?.delta[0] || 0;
+  if (dx && !e.ult && (mode === 'attack' || mode === 'dash') && e.time < 1) {
+    const phase = e.time * e.time * (3 - 2 * e.time);
+    stepRoot(e, dx * phase - e.rootPaid);
+    e.rootPaid = dx * phase;
+  }
+  if (e.time < 1) return;
+  e.time -= 1;
+  // 倒地片段的末帧可能只留头部挂点，直接衔接后续翻滚。
+  if (a === 24 && e.i === clip.length - 2 && !clip[e.i + 1].layers.some((t) => t[0] === 51)) {
+    setClip(e, 25, mode);
+    return;
+  }
+  if (e.i + 1 < clip.length) {
+    e.i++;
+    soundFrame(e);
+    if (mode === 'attack' || mode === 'dash') enterFrame(e);
+  } else if (mode === 'attack' || mode === 'dash') endMove(e);
+  else if (a === 119) setClip(e, 120, 'charge');
+  else if (a === 29 && mode === 'guard') setClip(e, 32, 'guard');
+  else if (a === 24) setClip(e, 25, mode);
+  else if ([0, 1, 120].includes(a) || (a === 28 && e.dizzy > 0)) {
+    e.i = 0;
+    soundFrame(e);
+  } else if (a === 4 || a === 26 || a === 121) setClip(e, 0);
+}
+function demoControls(S, p) {
+  const n = S.demo;
+  if (!n) return;
+  if (n === 9 && p.a === 7 && p.i >= 3) p.woundInput = true;
+  if (n === 8) {
+    if (p.reply > 0 && p.guardLock <= 0) {
+      S.press = 0.12;
+      S.intent = { counter: true };
+    }
+    return;
+  }
+  if (!S.auto) {
+    S.auto = 1;
+    if (n === 2 || n === 7) S.dash = 0.15;
+    if (n === 3 || n === 6) S.jump = 0.15;
+    if ([1, 4, 5, 9].includes(n)) {
+      S.press = 0.12;
+      S.intent = { down: n === 4 };
+    }
+  }
+  if ((n === 2 || n === 7) && p.mode === 'dash' && p.i >= 1) S.press = 0.15;
+  if ((n === 3 || n === 6) && p.mode === 'free' && p.y < -22) S.press = 0.15;
+  if (n === 2 && p.a === 71 && p.i >= 3) S.press = 0.26;
+}
+function player(dt) {
+  const S = dbS,
+    p = S.pl;
+  demoControls(S, p);
+  let dir = direction(),
+    intent = S.press > 0 ? S.intent || {} : { down: K.g, up: K.u, guard: K.h, dir };
+  const block = K.h || p.guardTap > 0 || (S.demo === 8 && p.a !== 52);
+  // 按住攻击时格挡优先，反击需要新的攻击输入。
+  const fire =
+    !S.drill && (S.press > 0 || (K.a && !block) || ([1, 3, 9].includes(S.demo) && p.mode === 'attack'));
+  function consume() {
+    S.press = 0;
+    S.intent = null;
+  }
+  if (S.drill) {
+    dir = 0;
+    S.press = S.jump = S.dash = S.down = 0;
+    S.intent = null;
+  }
+  if (p.mode === 'hurt' || p.mode === 'down') return;
+  if (p.mode === 'attack' && p.a === 98 && p.pin && S.dash > 0 && S.dashDir !== p.f) S.dash = 0;
+  if (p.mode === 'guard' && p.guardLock > 0) return;
+  if (
+    p.mode === 'guard' &&
+    p.reply > 0 &&
+    dir !== -p.f &&
+    near(p, 1) &&
+    S.press > 0 &&
+    S.intent?.counter &&
+    p.qi >= (db.skills[52]?.stats[8] || 0)
+  ) {
+    consume();
+    p.guardTap = 0;
+    const riposte =
+      p.perfect > 0 && (dir === p.f || intent.dir === p.f) && p.qi >= (db.skills[40]?.stats[8] || 0);
+    startMove(p, riposte ? 40 : 52);
+    return;
+  }
+  const cancel =
+    p.mode === 'attack' &&
+    !air(p) &&
+    ((lengths[p.a] && p.i >= lengths[p.a]) || (p.a === 9 && p.i >= 4) || (p.a === 52 && p.i >= 5));
+  if (S.dash > 0 && p.cd <= 0 && p.qi >= 5 && (cancel || !['dash', 'attack'].includes(p.mode))) {
+    S.dash = 0;
+    p.qi -= 5;
+    p.f = dir || S.dashDir || p.f;
+    p.inv = Math.max(p.inv, 0.19);
+    p.cd = 0.37;
+    p.guardTap = 0;
+    p.vx = 0;
+    setClip(p, air(p) ? 14 : 13, 'dash');
+    return;
+  }
+  if (p.mode === 'guard' && !block) setClip(p, 0);
+  if (p.reply > 0 && (dir === -p.f || !near(p, 1))) p.reply = p.perfect = 0;
+  if (block && !air(p) && (cancel || !['attack', 'dash'].includes(p.mode))) {
+    if (dir && dir !== p.f) {
+      p.f = dir;
+      p.reply = p.perfect = 0;
+    }
+    if (p.mode !== 'guard') setClip(p, 32, 'guard');
+    return;
+  }
+  if (p.mode === 'attack') {
+    if (p.a === 98 && p.pin && S.dash > 0 && S.dashDir === p.f) {
+      S.dash = 0;
+      if (p.qi >= (db.skills[90]?.stats[8] || 0)) {
+        consume();
+        startMove(p, 90);
+        return;
+      }
+    }
+    if (p.a >= 6 && p.a <= 8 && (S.down > 0 || K.g)) p.woundInput = true;
+    if (p.a === 71 && p.i >= 3 && fire && near(p, 1)?.y < 0) {
+      consume();
+      startMove(p, 55);
+      return;
+    }
+    const link = lengths[p.a];
+    if (link && p.i >= link) {
+      let extra = 0;
+      if (p.a >= 6 && p.a <= 8) {
+        if (S.jump > 0) extra = choose(p, p.a, -1);
+        else if (p.woundInput) {
+          const victim = near(p, 1);
+          if (
+            victim &&
+            !air(victim) &&
+            !victim.armor &&
+            !['down', 'recover'].includes(victim.mode) &&
+            Math.abs(victim.x - p.x) <= 60 &&
+            p.qi >= (db.skills[98]?.stats[8] || 0)
+          )
+            extra = choose(p, p.a, -2) || 98;
+        } else if (intent.dir === -p.f && fire) extra = choose(p, p.a, -3);
+      }
+      if (extra || fire) {
+        S.jump = 0;
+        S.down = 0;
+        consume();
+        startMove(p, extra || p.a + 1);
+        return;
+      }
+    }
+    return;
+  }
+  if (p.mode === 'dash') {
+    if (p.i >= 1 && fire) {
+      consume();
+      attack(p, intent);
+    }
+    return;
+  }
+  if (S.jump > 0 && !air(p) && p.mode !== 'guard') {
+    S.jump = 0;
+    p.vy = -260;
+    p.airUsed = false;
+    pose(p, 2);
+    dbSfx('jump', p);
+  }
+  if (p.cool <= 0 && fire && (!air(p) || !p.airUsed)) {
+    if (dir && p.mode === 'free' && !air(p)) p.f = dir;
+    if (air(p)) p.airUsed = true;
+    consume();
+    attack(p, intent);
+    return;
+  }
+  if (air(p)) {
+    if (S.down > 0 && !fire) {
+      S.down = 0;
+      p.vy = 380;
+      pose(p, 75);
+    }
+    if (dir) {
+      p.f = dir;
+      moveX(p, dir * 97 * dt);
+    }
+    if (p.a !== 75) pose(p, p.vy < 0 ? 2 : 3);
+    return;
+  }
+  if (K.g && !S.drill) {
+    if (p.mode !== 'charge') setClip(p, 119, 'charge');
+    p.qi = Math.min(100, p.qi + dt * 46);
+    return;
+  }
+  if (dir) {
+    p.f = dir;
+    const reverse = p.stride * dir < 0;
+    p.stride = lerp(reverse ? 0 : p.stride, dir * 124, 1 - Math.exp(-dt * 37));
+    moveX(p, p.stride * dt, 21);
+    pose(p, 1);
+  } else {
+    if (p.a === 1 && Math.abs(p.stride) > 6) {
+      p.stride *= Math.exp(-dt * 43);
+      moveX(p, p.stride * dt, 21);
+      return;
+    }
+    p.stride = 0;
+    if (p.mode === 'charge') setClip(p, 121);
+    else if (![4, 121].includes(p.a)) pose(p, 0);
+  }
+}
+// 试炼只计一次真实接触，每击允许一次完美判定。演示、普通陪练和实战共用格挡逻辑。
+const defensePattern = [
+  [5, 0.61],
+  [8, 0.46],
+  [9, 0.72],
+  [6, 0.4],
+  [5, 0.53],
+];
+function startDefense() {
+  dbStart(true, 0, false, true);
+  const S = dbS;
+  S.half = false;
+  S.solo = false;
+  S.ens[0].cd = 0.72;
+  S.drill = { results: [], open: false, points: 0 };
+}
+function scoreDefense(e, result) {
+  const drill = dbS.drill;
+  if (!drill?.open || !e.team) return;
+  drill.open = false;
+  drill.results.push(result);
+  drill.points += result === 'perfect' ? 2 : result === 'block' ? 1 : 0;
+}
+function prepareStrike(e, action, duration) {
+  const clip = db.cha[action];
+  const first = clip.findIndex((f) => f.layers.some(isHit));
+  if (first < 1) throw Error('Missing wind-up for ' + action);
+  e.wind = e.plan = duration;
+  e.windFrames = first;
+  e.stride = 0;
+  setClip(e, action, 'warn');
+  if (dbS.drill) dbS.drill.open = true;
+  dbSfx('warn', e);
+}
+function windUp(e, p, dt) {
+  e.plan = Math.max(0, e.plan - dt * (e.slow > 0 ? 0.7 : 1));
+  const progress = 1 - e.plan / e.wind;
+  // 前段跟踪，出刀前锁向。玩家可以从攻击范围脱身。
+  if (progress < 0.55) {
+    e.f = Math.sign(p.x - e.x) || e.f;
+    if (Math.abs(p.x - e.x) > 38) moveX(e, e.f * dt * 35, 38);
+  }
+  // 跳劈的腾空帧只在最后 0.18 秒出现，蓄力时保持脚掌着地。
+  const lift = e.a === 9 && e.windFrames === 3;
+  const frameNo = lift
+    ? e.plan > 0.18
+      ? (e.wind - e.plan) / (e.wind - 0.18)
+      : 1 + 2 * (1 - e.plan / 0.18)
+    : progress * e.windFrames;
+  e.i = Math.min(e.windFrames - 1, Math.floor(frameNo));
+  e.time = frameNo - e.i;
+  if (e.plan <= 0) {
+    e.mode = 'attack';
+    e.i = e.windFrames;
+    e.time = 0;
+    soundFrame(e);
+    enterFrame(e);
+  }
+}
+// 只加快接敌，保留后撤速度、近身蓄力和试炼节奏。
+const chaseMultiplier = 1.2;
+function ai(e, dt) {
+  const S = dbS,
+    p = S.pl;
+  if (
+    e.dead ||
+    e.mode === 'attack' ||
+    e.mode === 'pinned' ||
+    e.mode === 'recover' ||
+    e.stun > 0 ||
+    e.dizzy > 0 ||
+    e.mode === 'hurt' ||
+    e.mode === 'down' ||
+    !S.started ||
+    (S.practice && !S.spar)
+  )
+    return;
+  if (e.mode === 'warn') {
+    windUp(e, p, dt);
+    return;
+  }
+  const d = Math.abs(p.x - e.x);
+  e.f = Math.sign(p.x - e.x) || e.f;
+  if (S.drill?.results.length === defensePattern.length) {
+    pose(e, 0);
+    return;
+  }
+  if (d < 56 && e.cd <= 0 && !living().some((q) => q !== e && q.mode === 'warn')) {
+    const step = S.drill && defensePattern[S.drill.results.length];
+    const attack = step?.[0] ?? (e.boss ? pick([5, 7, 71, 42]) : e.team === 2 ? 8 : 5);
+    prepareStrike(e, attack, step?.[1] ?? (e.boss ? 0.39 : e.team === 2 ? 0.56 : 0.44));
+    return;
+  }
+  const speed = (e.boss ? 66 : e.team === 2 ? 36 : 51) * (e.slow > 0 ? 0.48 : 1);
+  const crowded = living().some(
+    (q) => q !== e && (q.x - e.x) * e.f > 0 && (q.x - e.x) * e.f < 26 && Math.abs(p.x - q.x) > 28,
+  );
+  const goal = crowded ? 0 : d > 42 ? e.f * speed * chaseMultiplier : d < 29 ? -e.f * speed * 0.62 : 0;
+  e.stride = lerp(e.stride, goal, 1 - Math.exp(-dt * 21));
+  if (Math.abs(e.stride) > 5) {
+    const x = e.x;
+    moveX(e, e.stride * dt, 30);
+    if (x !== e.x) {
+      pose(e, 1);
+      return;
+    }
+  }
+  pose(e, 0);
+}
+function body(e, dt) {
+  for (const k of [
+    'inv',
+    'stun',
+    'cool',
+    'cd',
+    'flash',
+    'reply',
+    'dizzy',
+    'guardTap',
+    'guardLock',
+    'recoil',
+    'slow',
+    'rearm',
+    'guardWindow',
+    'perfect',
+    'pivot',
+    'settle',
+  ])
+    if (e[k] > 0) e[k] = Math.max(0, e[k] - dt);
+  if (e.facing !== e.f) {
+    e.facing = e.f;
+    e.pivot = 0.105;
+  }
+  updateBleeding(e, dt);
+  if (e.mode === 'pinned' && dbS.pl.pin === e) {
+    e.stun = Math.max(0.1, (db.cha[dbS.pl.a].length - dbS.pl.i) / 21);
+    e.vx = e.vy = 0;
+    const wanted = dbS.pl.x + dbS.pl.f * 34;
+    e.x = clamp(lerp(e.x, wanted, 1 - Math.exp(-dt * 25)), 24, edge);
+    nextFrame(e, dt);
+    return;
+  }
+  if (e.dead) e.age += dt;
+  const locked =
+    e.mode === 'attack' && ((e.ult && e.a !== 66) || [34, 35, 36, 37, 38, 46, 72, 94, 97].includes(e.a));
+  const hang = e.mode === 'attack' && [10, 11, 12, 55, 56, 73, 74, 104].includes(e.a);
+  const held =
+    (dbS.pl.ult && dbS.pl.focus === e && dbS.pl.a !== 66) || (dbS.pl.a === 97 && e.team && e.stun > 0);
+  const dummyFloat =
+    dbS.practice && [3, 6].includes(dbS.demo) && e.team && e.mode === 'hurt' && e.stun > 0.45;
+  if (!locked && !held && !dummyFloat && air(e)) {
+    e.vy += dt * (hang ? 155 : 575);
+    e.y += e.vy * dt * (hang ? 0.33 : 1);
+    if (e.y >= 0) {
+      e.y = e.vy = 0;
+      e.airUsed = false;
+      if (!e.team && e.mode === 'free') {
+        setClip(e, 4);
+      }
+    }
+  }
+  if (e.vx) {
+    moveX(e, e.vx * dt);
+    e.vx *= Math.exp(-5 * dt);
+  }
+  if ((e.mode === 'hurt' || e.mode === 'down') && e.stun <= 0 && !held && !air(e)) {
+    if (e.mode === 'down') setClip(e, 26, 'recover');
+    else setClip(e, 0);
+    e.vx = 0;
+  }
+  nextFrame(e, dt);
+}
+function dbUpdate(step) {
+  const S = dbS;
+  if (!S.freeze) return simulate(step);
+  if (!S.steps) return;
+  // 无论显示帧率如何，一次 X 都运行到下一张动作姿势，略过顿帧。
+  for (let i = 0; i < 20 && S.steps; i++) simulate(step);
+  S.steps = 0;
+}
+function simulate(step) {
+  const S = dbS,
+    p = S.pl;
+  if (S.sub !== 'play') return;
+  if (S.freeze && !S.steps) return;
+  const dt = step * (S.half && !S.freeze ? 0.4 : 1);
+  if (S.stop > 0 && !S.freeze) {
+    S.stop -= dt;
+    return;
+  }
+  const prev = p.i,
+    pa = p.a;
+  S.t += dt;
+  S.shake *= Math.exp(-dt * 19);
+  if (S.started) {
+    S.time += dt;
+  }
+  for (const k of ['dash', 'press', 'jump', 'down', 'moveT', 'comboT']) S[k] = Math.max(0, S[k] - dt);
+  if (S.comboT <= 0) S.combo = 0;
+  p.qi = Math.min(100, p.qi + dt * (p.mode === 'attack' ? 3 : p.mode === 'guard' ? 2 : 13));
+  player(dt);
+  body(p, dt);
+  if (S.started) queueEntry(S, dt);
+  S.bossSignal = Math.max(0, S.bossSignal - dt);
+  for (const e of S.ens) {
+    if (isEntering(e)) {
+      if (S.started) advanceEntry(e, dt);
+      continue;
+    }
+    ai(e, dt);
+    body(e, dt);
+  }
+  S.ens = S.ens.filter((e) => e.age < 0.82);
+  if (S.freeze && (p.i !== prev || p.a !== pa)) {
+    S.steps = 0;
+    S.stop = 0;
+  }
+  for (const ar of [S.fx, S.labels, S.ghosts])
+    for (let j = ar.length - 1; j >= 0; j--) {
+      const a = ar[j];
+      a.life -= dt;
+      if (a.vx !== undefined) {
+        a.x += dt * a.vx;
+        a.y += dt * a.vy;
+        a.vy += dt * 310;
+      }
+      if (a.msg) a.y -= dt * 28;
+      if (a.life <= 0) ar.splice(j, 1);
+    }
+  const focus = near(p),
+    lead = focus ? clamp((focus.x - p.x) * scale * 0.37, -168, 168) : p.f * 74;
+  S.camX = lerp(S.camX, clamp(p.x * scale - W / 2 + lead, 0, DLEN * zoom - W), 1 - Math.exp(-dt * 7));
+  if (!S.practice && !S.reserves.length && !S.ens.some((e) => !e.dead) && S.sub === 'play') {
+    S.wait += dt;
+    if (S.wait > 1.2) {
+      if (S.wave === 2) {
+        S.sub = 'win';
+      } else {
+        wave(S.wave + 1);
+        dbSfx('wave');
+      }
+    }
+  }
+}
+
+// src/09_render.js
+function drawBody(e, alpha = 1, solo = false) {
+  const S = dbS,
+    sc = solo ? 7.4 : scale,
+    x = solo ? 640 : e.x * scale - S.camX,
+    y = solo ? 491 + e.y * 1.8 : DGY + e.y * scale;
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(Math.round(x), Math.round(y));
+  g.scale(sc * e.f * e.sc, sc * e.sc);
+  if (!S.freeze && e.mode) {
+    if (e.mode === 'warn' && e.a === 9 && e.i >= 1 && db.images) {
+      const phase = clamp(1 - e.plan / 0.18, 0, 1);
+      g.translate(0, 10 - 13 * 4 * phase * (1 - phase));
+    }
+    // 脚下为支点，收招时回落、转身时先屈膝，碰撞范围不受绘制过渡影响。
+    const pivot = Math.sin(Math.PI * clamp(e.pivot / 0.105, 0, 1));
+    const settle = clamp(e.settle / 0.105, 0, 1);
+    const sway = e.mode === 'warn' ? Math.sin(Math.PI * (1 - e.plan / e.wind)) : 0;
+    const wait = e.mode === 'guard' && e.a === 32 ? Math.sin(S.t * 4) * 0.012 : 0;
+    const crouch = pivot * 0.061 + settle * 0.046 + sway * 0.043 + wait;
+    g.scale(1 - crouch * 0.28, 1 - crouch);
+    g.rotate(0.046 * settle - 0.052 * sway);
+    if (e.dizzy > 0) g.rotate(Math.sin(S.t * 12) * 0.075);
+  }
+  if (e.recoil > 0 && (e.mode === 'hurt' || e.mode === 'pinned')) {
+    const k = clamp(e.recoil / 0.15, 0, 1);
+    g.translate(-2.8 * k, 0);
+    g.rotate(-0.13 * k);
+  }
+  if (e.flash > 0 && !solo) {
+    g.shadowColor = e.team ? '#ffdf97' : '#ff554e';
+    g.shadowBlur = 10 * DPR;
+  }
+  layers(e, frame(e), 1, solo);
+  g.restore();
+}
+function fighter(e) {
+  const S = dbS,
+    x = e.x * scale - S.camX,
+    y = DGY + e.y * scale;
+  if (x < -350 || x > W + 350) return;
+  const alpha = clamp((0.82 - e.age) * 2, 0, 1);
+  g.save();
+  g.fillStyle = '#03172288';
+  g.beginPath();
+  g.ellipse(x, DGY + 1, (51 + e.y * 0.38) * e.sc * zoom, 6 * zoom, 0, 0, TAU);
+  g.fill();
+  g.restore();
+  drawBody(e, alpha);
+  if (e.dead) return;
+  // 起手提示放在武器上方，避免重斩时遮住头和刀刃。
+  const h = Math.max(94, y - (e.mode === 'warn' ? (e.a === 9 ? 262 : 217) : 169) * e.sc * zoom);
+  if (e.mode === 'guard') {
+    const strength = clamp(e.reply / 0.58, 0, 1);
+    g.save();
+    g.translate(x + e.f * 26 * zoom, y - 72 * zoom);
+    g.scale(e.f * zoom, zoom);
+    g.shadowBlur = 8;
+    g.shadowColor = '#61dcff';
+    g.lineWidth = 2 + 3 * strength;
+    g.strokeStyle = e.perfect > 0 ? '#ffe58b' : strength ? '#bcfcff' : e.qi >= 6 ? '#83deff99' : '#ff855e';
+    g.beginPath();
+    g.arc(-28, 0, 82, -0.91, 0.91);
+    g.stroke();
+    if (strength > 0) {
+      g.fillStyle = '#53dafa25';
+      g.fill();
+      g.fillStyle = '#b4ffff';
+      g.fillRect(-42, -101, 84 * strength, 3);
+    }
+    g.restore();
+  }
+  if (e.team) {
+    const w = Math.max(64, (e.boss ? 134 : 82) * zoom);
+    g.fillStyle = '#021521';
+    g.fillRect(x - w / 2 - 2, h - 2, w + 4, 9);
+    g.fillStyle = e.team === 2 ? '#eb8cf9' : '#8ce5ff';
+    g.fillRect(x - w / 2, h, (w * e.hp) / e.maxHp, 5);
+    const pinned = e.mode === 'pinned',
+      stagger = e.mode === 'hurt' || e.mode === 'down';
+    if ((pinned || stagger) && e.stun > 0) {
+      const duration = pinned ? 1 : e.dizzy > 0 ? 1.3 : e.mode === 'down' ? 0.81 : 0.54;
+      g.fillStyle = '#112134';
+      g.fillRect(x - w / 2, h + 7, w, 3);
+      g.fillStyle = pinned ? '#ff727a' : '#ffcd76';
+      g.fillRect(x - w / 2, h + 7, w * clamp(e.stun / duration, 0, 1), 3);
+    }
+    if (e.bleed > 0) {
+      g.fillStyle = '#fe5367';
+      g.fillRect(x - w / 2, h - 6, (w * e.bleed) / 1.8, 3);
+    }
+    if (e.mode === 'warn') {
+      const t = clamp(1 - e.plan / e.wind, 0, 1);
+      const col = e.plan <= 0.125 ? '#fff6bb' : e.armor ? '#ff855d' : '#ffb262';
+      g.fillStyle = '#342536';
+      g.fillRect(x - w / 2, h + 8, w, 5);
+      g.fillStyle = col;
+      g.fillRect(x - w / 2, h + 8, w * t, 5);
+      g.fillStyle = '#fff6bb';
+      g.fillRect(x + w / 2 - (w * 0.125) / e.wind, h + 6, 2, 9);
+      g.save();
+      g.shadowColor = '#160920';
+      g.shadowBlur = 5;
+      uiText(
+        e.armor ? '霸体反击' : e.plan <= 0.125 ? '出刀' : e.a === 8 || e.a === 9 ? '重斩' : '起手',
+        x,
+        h - 11,
+        17,
+        col,
+        'center',
+      );
+      g.restore();
+      return;
+    }
+    if (
+      e.dizzy > 0 ||
+      e.boss ||
+      pinned ||
+      e.bleed > 0 ||
+      e.slow > 0 ||
+      (S.practice && stagger && !air(e))
+    ) {
+      g.save();
+      g.shadowBlur = 6;
+      g.shadowColor = '#040e17';
+      uiText(
+        pinned
+          ? '刺入'
+          : e.dizzy > 0
+            ? '眩晕'
+            : e.bleed > 0
+              ? '出血'
+              : e.slow > 0
+                ? '减速'
+                : stagger
+                  ? e.mode === 'down'
+                    ? '倒地'
+                    : '硬直'
+                  : '守墓人',
+        x,
+        h - 13,
+        17,
+        '#ffe6af',
+        'center',
+      );
+      g.restore();
+    }
+  } else if (!S.started || (S.practice && !S.demo && e.mode === 'free' && !air(e))) {
+    g.fillStyle = '#ff5956';
+    g.beginPath();
+    g.moveTo(x - 9, h - 5);
+    g.lineTo(x + 9, h - 5);
+    g.lineTo(x, h + 5);
+    g.fill();
+  }
+}
+// 每座墓碑和它的裂缝使用同一个世界坐标。视口移动不会改变已选位置。
+function drawGraves(S) {
+  for (const site of burialSites) {
+    const x = site * scale - S.camX;
+    if (x < -125 || x > W + 125) continue;
+    const e = S.ens.find((q) => q.origin === site && (q.mode === 'buried' || q.mode === 'rising'));
+    const progress = e ? (e.mode === 'buried' ? 0 : (e.i + e.time) / db.cha[e.a].length) : 0;
+    const glow = e ? (e.boss ? '#ff9754' : '#83eeff') : '#507686';
+    g.save();
+    g.translate(Math.round(x), DGY);
+    g.scale(scale, scale);
+    const style = burialSites.indexOf(site) % 4;
+    const h = style === 1 ? 22 : style === 2 ? 11 : 15;
+    g.save();
+    if (!e) g.globalAlpha = 0.64;
+    g.rotate([-0.14, 0, 0.15, -0.07][style]);
+    g.fillStyle = '#153349';
+    g.strokeStyle = '#6296a5';
+    g.lineWidth = 0.5;
+    if (style === 1) {
+      g.fillRect(-2, -h, 4, h);
+      g.fillRect(-7, -h + 5, 14, 3);
+      g.fillStyle = '#2f5269';
+      g.fillRect(-2, -h, 0.8, h);
+      g.fillRect(-7, -h + 5, 14, 0.65);
+    } else {
+      g.beginPath();
+      g.moveTo(-6, 0);
+      g.lineTo(-6, -h + 4);
+      if (style === 2) {
+        g.lineTo(-3, -h);
+        g.lineTo(1, -h + 2);
+        g.lineTo(6, -h + 1);
+      } else g.quadraticCurveTo(0, -h - 4, 6, -h + 4);
+      g.lineTo(6, 0);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#35516a';
+      g.fillRect(-4, 4 - h, 0.8, h - 4);
+    }
+    g.fillStyle = '#142f45';
+    g.fillRect(-7, -2.8, 14, 3);
+    g.fillStyle = glow;
+    if (e) {
+      g.shadowColor = glow;
+      g.shadowBlur = 12 * DPR;
+    }
+    if (style === 1) {
+      g.beginPath();
+      g.moveTo(0, 4 - h);
+      g.lineTo(1.9, 6.5 - h);
+      g.lineTo(0, 9 - h);
+      g.lineTo(-1.9, 6.5 - h);
+      g.fill();
+    } else if (style === 2) {
+      g.fillRect(-2, 4 - h, 4, 0.8);
+      g.fillRect(-1, 6 - h, 2, 0.65);
+    } else {
+      g.fillRect(-0.55, -h + 4.5, 1.1, 7);
+      g.fillRect(-2.6, -h + 6.5, 5.2, 1.1);
+    }
+    g.restore();
+    if (e) {
+      const charge = e.mode === 'buried' ? 1 - e.delay / e.prep : 1;
+      const intensity = 0.65 + 0.25 * Math.sin(S.t * 16);
+      const radius = (e.boss ? 32 : 21) * (1 + 0.27 * charge);
+      const halo = g.createRadialGradient(0, -5, 0, 0, -5, radius);
+      halo.addColorStop(0, glow + 'bc');
+      halo.addColorStop(1, glow + '00');
+      g.globalAlpha = intensity * (1 - progress * 0.8);
+      g.fillStyle = halo;
+      g.fillRect(-radius, -radius - 5, 2 * radius, 2 * radius);
+      g.globalAlpha = clamp((1 - progress) * 5, 0, 1);
+      g.fillStyle = '#071022';
+      g.beginPath();
+      g.ellipse(0, 0, radius * 0.86, 2.5, 0, 0, TAU);
+      g.fill();
+      g.shadowBlur = 9 * DPR;
+      g.shadowColor = glow;
+      for (const d of [-1, 1]) {
+        g.strokeStyle = glow;
+        g.lineWidth = 0.75;
+        g.beginPath();
+        g.moveTo(0, 0);
+        const k = radius * (0.56 + 0.44 * charge);
+        const dir = d > 0 ? 1 : -1;
+        g.lineTo(k * 0.21 * d, 1.8 * dir);
+        g.lineTo(k * 0.44 * d, 0.25);
+        g.lineTo(k * 0.58 * d, 2.2 * dir);
+        g.lineTo(k * d, -0.5);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(k * 0.44 * d, 0.25);
+        g.lineTo(k * 0.51 * d, 3.1);
+        g.lineTo(k * 0.69 * d, 4.7);
+        g.stroke();
+      }
+      g.shadowBlur = 0;
+      for (let i = 0; i < 17; i++) {
+        const t = (S.t * (0.51 + (i % 4) * 0.1) + i * 0.381) % 1;
+        const dist = Math.sin(i * 13.84) * radius * 0.78;
+        g.fillStyle = i % 3 === 0 ? glow : '#07192a';
+        g.globalAlpha = (1 - t) * (1 - progress);
+        g.fillRect(dist, -1 - t * (i % 3 === 0 ? 26 : 14), 0.9 + (i % 2) * 0.6, 1.6);
+      }
+    }
+    g.restore();
+  }
+}
+function drawArrival(e) {
+  const x = e.x * scale - dbS.camX;
+  if (e.mode === 'buried' || x < -270 || x > W + 270) return;
+  if (e.mode === 'stepOut') {
+    drawBody(e);
+    return;
+  }
+  const t = (e.i + e.time) / db.cha[e.a].length;
+  // 脚和武器仍在地下时遮住它们。站稳后放开裁切。
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, W, DGY + 1 + Math.max(0, t - 0.75) * 45 * scale);
+  g.clip();
+  drawBody(e);
+  g.restore();
+  g.save();
+  g.translate(x, DGY);
+  g.scale(scale * e.sc, scale * e.sc);
+  for (let i = 0; i < 24; i++) {
+    const u = (t - (i % 5) * 0.042 - (i >= 12 ? 0.32 : 0)) / 0.44;
+    if (u < 0 || u > 1) continue;
+    const d = (i % 2 ? 1 : -1) * (2 + u * (9 + ((i * 7) % 20)));
+    const y = -4 * u * (1 - u) * (4 + ((i * 13) % 12));
+    g.fillStyle = i % 3 === 0 ? '#588395' : '#122237';
+    g.fillRect(d, y - 1, 1 + (i % 3) * 0.57, 1.3);
+  }
+  g.restore();
+}
+function drawCombat(S) {
+  g.save();
+  g.translate(Math.sin(S.t * 139) * S.shake, Math.cos(S.t * 97) * S.shake * 0.7);
+  if (S.pl.ult) {
+    g.fillStyle = '#12032396';
+    g.fillRect(-10, -10, W + 20, 520);
+  }
+  if (!S.practice) drawGraves(S);
+  for (const e of S.ens) if (isEntering(e)) drawArrival(e);
+  for (const e of S.ghosts) drawBody(e, (0.26 * e.life) / 0.135);
+  for (const e of S.ens) if (!isEntering(e)) fighter(e);
+  fighter(S.pl);
+  for (const a of S.fx) {
+    g.globalAlpha = clamp(a.life * 8, 0, 1);
+    g.strokeStyle = a.color;
+    g.lineWidth = 2.6;
+    const x = a.x * scale - S.camX,
+      y = DGY + a.y * scale;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x - a.vx * 0.16 * zoom, y - a.vy * 0.16 * zoom);
+    g.stroke();
+  }
+  g.shadowColor = '#130a22';
+  g.shadowBlur = 5;
+  for (const a of S.labels) {
+    g.globalAlpha = clamp(a.life * 6, 0, 1) * clamp((DGY + a.y * scale - 80) / 35, 0, 1);
+    uiText(a.msg, a.x * scale - S.camX, DGY + a.y * scale, 25, a.c, 'center');
+  }
+  g.restore();
+}
+function menuButtons() {
+  return [
+    ['p', 268, 218, '继续  P'],
+    ['reset', 507, 218, '重新开始  R'],
+    ['practice', 746, 266, dbS.practice ? '返回实战  T' : '进入试招场  T'],
+  ];
+}
+const zoomButtons = [
+  [853, -1, '−'],
+  [1003, 1, '+'],
+];
+function overlay(S) {
+  g.fillStyle = '#020815bb';
+  g.fillRect(0, 0, W, H);
+  panel(205, 99, 870, 526, '#081b29f7', '#59828a');
+  const mid = (s, y, h = 22, c = '#dfefec') => uiText(s, 640, y, h, c, 'center');
+  if (S.sub === 'pause') {
+    uiText('暗  刃    /    招式谱', 246, 158, 31, '#ffdda9');
+    uiText('镜头比例', 832, 152, 18, '#9edfe8', 'right');
+    uiText(zoomPercent + '%', 952, 152, 21, '#ffe3b6', 'center');
+    for (const [left, delta, icon] of zoomButtons) {
+      const enabled = zoomLevels.includes(zoomPercent + delta * 10);
+      panel(left, 122, 48, 45, '#153748', '#416478');
+      uiText(icon, left + 24, 154, 27, enabled ? '#d6faff' : '#5c7681', 'center');
+    }
+    const a = [
+      ['A / D', '移动，连按两次冲刺'],
+      ['W / 空格', '跳跃，空中按 J 三连'],
+      ['J / 左键', '按住连击，前后有敌夹斩'],
+      ['K / 右键', '金光时格挡，再按 J 扬砂'],
+      ['Shift → J', '冲刺挑空，再按 J 追斩'],
+      ['S / ↓', '普攻第 2～4 段接伤攻击'],
+      ['S + J', '满三珠时近身释放蚀月'],
+      ['反向 + J', '地面第 2 至 4 招接变招'],
+      ['Q', '更换武器   ' + (weapon + 1) + ' / 42'],
+      ['按住 S', '地面回气，空中急落'],
+    ];
+    a.forEach(([k, v], i) => {
+      const x = 246 + 403 * (i % 2),
+        y = 211 + 50 * (i >> 1);
+      uiText(k, x, y, 18, '#8ddce5');
+      uiText(v, x + 108, y, 18);
+    });
+    drawMixer();
+    for (const [k, x, w, n] of menuButtons()) {
+      panel(x, 524, w, 64, '#123445', '#537783');
+      uiText(n, x + w / 2, 564, 22, '#ffedc6', 'center');
+    }
+  } else {
+    mid(S.sub === 'win' ? '墓 园 肃 清' : '战 败', 251, 48, '#ffd296');
+    mid(
+      '斩敌  ' + S.kills + '      最高连击  ' + S.best + '      用时  ' + S.time.toFixed(1) + ' 秒',
+      355,
+      25,
+    );
+    mid('回车或点击重新挑战   ·   T 试招场', 499, 22, '#8de3e2');
+  }
+}
+function controls(S) {
+  g.save();
+  for (const [key, name, x, y, w, h] of drillButtons(S)) {
+    const sel =
+      (S.demo && key === String(S.demo)) ||
+      (S.pair && key === 'pair') ||
+      (S.spar && key === 'spar') ||
+      (S.freeze && key === 'freeze') ||
+      (S.solo && key === 'solo') ||
+      (S.half && key === 'f');
+    panel(x, y, w, h, sel ? '#e8c382' : '#0c2534e3', sel ? '#ffdfaa' : '#427384');
+    uiText(name, x + w / 2, y + h / 2 + 7, 20, sel ? '#0a1c23' : '#d6ece7', 'center');
+  }
+  if (S.mobile) {
+    for (const [k, n, x, y, r] of virtual) {
+      if (S.drill && k !== 'h') continue;
+      blob(g, x, y, r, K[k] ? '#edb455ca' : '#315967ac');
+      g.strokeStyle = '#ace4dfaa';
+      g.lineWidth = 2;
+      g.stroke();
+      uiText(n, x, y + r * 0.2, r * 0.6, '#e6ffff', 'center');
+    }
+  }
+  const p = S.pl;
+  if (S.drill) {
+    const { results, points } = S.drill,
+      done = results.length === 5;
+    const key = S.mobile ? '防' : 'K';
+    const col = { perfect: '#ffda89', block: '#8cd9ef', miss: '#ff757d' };
+    const words = { perfect: '精准', block: '格挡', miss: '受击' };
+    for (let i = 0; i < 5; i++) {
+      const x = 640 + (i - 2) * 94,
+        v = results[i];
+      panel(x - 39, 535, 78, 40, '#0b2336', v ? col[v] : i === results.length ? '#fae3ad' : '#345467');
+      uiText(v ? words[v] : String(i + 1), x, 562, 18, v ? col[v] : '#c0dbe4', 'center');
+    }
+    const goal = done
+      ? (points === 10 ? '五次精准格挡！' : points >= 7 ? '守势稳固' : '再试一次') +
+        '   ·   ' +
+        points +
+        ' / 10 分'
+      : '看橙条，亮金时按「' + key + '」';
+    uiText(goal, 640, 618, 24, '#ffe2a6', 'center');
+    uiText(
+      done
+        ? 'B 再战    ·    R 返回练习'
+        : S.mobile
+          ? '精准 2 分    格挡 1 分    受击 0 分'
+          : '精准 2 分    ·    普通格挡 1 分    ·    每击结束后松开 K',
+      640,
+      660,
+      17,
+      '#a4dbe3',
+      'center',
+    );
+    g.restore();
+    return;
+  }
+  if (S.practice) {
+    if (!S.mobile)
+      uiText(
+        p.perfect > 0 && p.reply > 0
+          ? '精准格挡   ·   前 + J 蹴击连斩   /   J 扬砂'
+          : p.reply > 0
+            ? '格挡成功   ·   按 J 扬砂'
+            : p.a >= 6 && p.a <= 8
+              ? '现在按 S 或 ↓   ·   伤攻击'
+              : p.pin && p.a === 98
+                ? '刺入后双击前方向接腹部贯通，或等待踢开'
+                : p.a === 98 || p.a === 99
+                  ? '伤攻击   ·   刺入、踢开、出血'
+                  : S.spar
+                    ? '按住 K 防御，格挡成功后按 J 扬砂'
+                    : S.pair
+                      ? '原地 J 夹斩   ·   起跳 J 旋风   ·   冲刺 J 岚蹴'
+                      : '1～9 演练   ·   B 五击试炼   ·   普攻第 2～4 段按 ↓ 接伤攻击',
+        640,
+        699,
+        18,
+        '#8abdc6',
+        'center',
+      );
+    uiText(
+      '动作 ' +
+        String(p.a).padStart(3, '0') +
+        '     帧 ' +
+        String(p.i).padStart(2, '0') +
+        ' / ' +
+        (db.cha[p.a].length - 1) +
+        '     武器 ' +
+        (weapon + 1),
+      36,
+      153,
+      16,
+      '#d2f3f0',
+    );
+  } else {
+    const tip =
+      S.bossSignal > 0
+        ? '守墓人苏醒   ·   留意金色墓位'
+        : S.wave === 2 && S.reserves.includes(3) && S.kills === 11
+          ? '守卫已清   ·   墓园深处传来震动'
+          : !S.started
+            ? '按住 J 进攻     ·     T 试招场     ·     P 招式谱'
+            : S.ens.some(isEntering) && !living().length
+              ? '墓碑发光   ·   守卫即将破土'
+              : p.perfect > 0 && p.reply > 0
+                ? '精准格挡   ·   前 + 攻击接蹴击连斩'
+                : p.reply > 0
+                  ? '格挡成功   ·   按 J 扬砂'
+                  : p.pin && p.a === 98
+                    ? '刺入中   ·   双击前方向追加腹部贯通'
+                    : p.a >= 6 && p.a <= 8
+                      ? '普攻连段中   ·   按 ↓ 使出伤攻击'
+                      : S.wait > 0
+                        ? S.wave === 2
+                          ? '墓园肃清'
+                          : '下一波将至   ·   恢复体力'
+                        : S.ens.some((e) => e.armor && e.mode === 'warn')
+                          ? '守墓人蓄力   ·   松开攻击按住防御，或冲刺挑空'
+                          : S.orb >= 3
+                            ? '三珠已满   ·   靠近敌人按 ↓ + 攻击 施放蚀月'
+                            : near(p, 1) && near(p, -1)
+                              ? '前后夹击   ·   站定攻击或冲刺后攻击'
+                              : '冲刺后攻击挑空   ·   再按攻击追斩';
+    uiText(
+      S.mobile && !S.started ? '轻触「斩」进攻' : tip,
+      640,
+      S.mobile ? 610 : 582,
+      S.mobile ? 19 : 24,
+      '#f6d299',
+      'center',
+    );
+    if (!S.mobile) {
+      const actions = [
+        ['A D', '移动'],
+        ['W', '跳跃'],
+        ['J', '攻击'],
+        ['K', '防御'],
+        ['Shift', '冲刺'],
+        ['S', '回气'],
+      ];
+      actions.forEach(([key, n], i) => {
+        const x = 152 + 166 * i;
+        panel(x, 629, 69, 39, '#112938', '#325064');
+        uiText(key, x + 34, 656, 19, '#ccf5ec', 'center');
+        uiText(n, x + 82, 656, 19, '#bbd0d4');
+      });
+    }
+  }
+  g.restore();
+}
+function dbRender() {
+  const S = dbS;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  dbDrawBg();
+  if (S.solo) {
+    g.fillStyle = '#9ccdcbbb';
+    g.fillRect(0, 0, W, 508);
+    drawBody(S.pl, 1, true);
+  } else drawCombat(S);
+  dbDrawHUD();
+  controls(S);
+  if (S.sub !== 'play') overlay(S);
+}
+window.__DB = {
+  get st() {
+    return dbS;
+  },
+  run: runFrames,
+  draw: dbRender,
+  audio: soundInfo,
+};
+
+// src/10_loop.js
+// 固定步长驱动战斗、击中停顿和动作帧；每次显示刷新只绘制一次。
+const tick = 1 / 120;
+let remaining = 0,
+  previous = 0;
+function advanceClock(dt) {
+  remaining += dt;
+  while (remaining >= tick - 1e-9) {
+    dbHandle();
+    dbUpdate(tick);
+    remaining -= tick;
+  }
+}
+function runFrames(n, dt = 1 / 60) {
+  for (let i = 0; i < n; i++) advanceClock(dt);
+  dbRender();
+}
+function loop(now) {
+  const dt = previous ? Math.max(0, Math.min(0.083, (now - previous) / 1000)) : tick;
+  previous = now;
+  advanceClock(dt);
+  dbRender();
+  requestAnimationFrame(loop);
+}
+document.addEventListener('visibilitychange', () => {
+  previous = 0;
+  if (document.hidden && dbS.sub === 'play') {
+    dbS.sub = 'pause';
+    dbS.menuSel = 0;
+    dbS.press = null;
+    dbS.intent = null;
+    clearButtons();
+  }
+});
+dbStart();
+dbRender();
+requestAnimationFrame(loop);
+})();
+
+</script>
+</body>
+</html>
